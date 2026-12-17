@@ -1,21 +1,37 @@
-# Jalankan dari folder utama proyek:  docker compose -f deploy/docker-compose.yml run --rm radar doctor
+# Jalur Docker di VPS (Python bawaan Ubuntu 20.04 masih 3.8; image ini memakai 3.12).
+# Jalankan dari folder utama proyek (/opt/marketplace-radar):
+#   docker compose -f deploy/docker-compose.yml build
+#   docker compose -f deploy/docker-compose.yml run --rm radar doctor   # perintah radar apa pun
+#   docker compose -f deploy/docker-compose.yml up -d web               # dashboard di 127.0.0.1:8090
 # network_mode host: container memakai jaringan VPS, termasuk Tailscale (100.x) ke HP.
+name: marketplace-radar   # tanpa ini compose memakai nama folder "deploy" dan bisa bentrok dengan proyek lain
 services:
   radar:
+    image: marketplace-radar:latest
     build: { context: .., dockerfile: deploy/Dockerfile }
     network_mode: host
     env_file: [ /etc/marketplace-radar.env ]
+    environment:
+      TZ: Asia/Jakarta   # jam & tanggal di laporan/nama file dalam WIB (default container UTC)
     volumes:
       - ../config.toml:/app/config.toml:ro
       - ../data:/app/data
       - ../reports:/app/reports
+      # Kunci adb tetap sama antar-run; tanpa ini HP minta izin "Allow USB debugging" di setiap run.
+      - adb-keys:/root/.android
   web:
-    build: { context: .., dockerfile: deploy/Dockerfile }
+    image: marketplace-radar:latest   # image yang sama, dibangun lewat service radar ("build" di atas)
+    pull_policy: never
     network_mode: host
     env_file: [ /etc/marketplace-radar.env ]
-    command: ["serve", "--host", "127.0.0.1", "--port", "8080"]
+    environment:
+      TZ: Asia/Jakarta
+    # 8090, bukan 8080: port 8080 di VPS sudah terpakai. Buka lewat: ssh -L 8090:127.0.0.1:8090 user@VPS
+    command: ["serve", "--host", "127.0.0.1", "--port", "8090"]
     restart: unless-stopped
     volumes:
       - ../config.toml:/app/config.toml:ro
       - ../data:/app/data
       - ../reports:/app/reports
+volumes:
+  adb-keys:

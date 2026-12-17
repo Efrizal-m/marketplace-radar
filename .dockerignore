@@ -1,0 +1,9 @@
+.git
+.venv
+data
+reports
+captures
+config.toml
+*.env
+**/__pycache__
+.pytest_cache

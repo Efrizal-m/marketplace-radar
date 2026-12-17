@@ -259,7 +259,19 @@ Jangan membuka port 8080/5555 di firewall VPS (`sudo ufw deny 5555; sudo ufw den
 
 ### 7.4 Alternatif
 - **cron** (tanpa systemd timer): lihat `deploy/crontab.example`.
-- **Docker**: `docker compose -f deploy/docker-compose.yml run --rm radar doctor` (network host agar Tailscale terjangkau).
+- **Docker** (jalur yang dipakai bila Python di VPS di bawah 3.11, mis. Ubuntu 20.04; image memakai Python 3.12).
+  Kode di `/opt/marketplace-radar`, network host agar Tailscale terjangkau, dashboard di **127.0.0.1:8090**.
+  ```bash
+  # dari laptop: kirim hanya file yang ada di git (config.toml, data/, reports/ di VPS tidak tersentuh)
+  git ls-files -z | rsync -a --from0 --files-from=- --no-owner --no-group ./ user@194.233.77.133:/opt/marketplace-radar/
+  # di VPS, sekali saja: cp config.example.toml config.toml; cp deploy/marketplace-radar.env.example /etc/marketplace-radar.env
+  cd /opt/marketplace-radar
+  docker compose -f deploy/docker-compose.yml build
+  docker compose -f deploy/docker-compose.yml run --rm radar doctor   # perintah radar apa pun: run --rm radar <perintah>
+  docker compose -f deploy/docker-compose.yml up -d web               # dashboard: ssh -L 8090:127.0.0.1:8090 user@194.233.77.133
+  ```
+  Kunci adb disimpan di volume `adb-keys`, jadi izin debugging di HP cukup diterima sekali. Jalur Docker belum punya
+  jadwal otomatis; timer systemd di `deploy/systemd/` memakai virtualenv, bukan Docker.
 - **PostgreSQL**: `pip install "psycopg[binary]"`, isi `RADAR_DB_URL=postgresql://...` di `/etc/marketplace-radar.env`.
   Tabel dibuat otomatis. (Jalur PostgreSQL ditulis tapi belum diuji di sini; SQLite cukup untuk 30–50 toko.)
 
