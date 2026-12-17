@@ -1,0 +1,21 @@
+[project]
+name = "marketplace-radar"
+version = "0.2.0"
+description = "Analitik marketplace via ADB (Shopee, Tokopedia, Blibli): radar produk baru, ulasan, share of shelf, brand/MAP, stok, promo"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+images = ["Pillow>=10"]
+postgres = ["psycopg[binary]>=3.1"]
+claude = ["anthropic"]
+dev = ["pytest>=8", "Pillow>=10"]
+
+[project.scripts]
+radar = "radar.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["radar*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,190 @@
+# Early Winning Product Radar — contoh config. Salin ke config.toml lalu sesuaikan.
+# Semua path relatif terhadap folder file ini.
+
+[device]
+# Kosongkan bila hanya 1 HP tersambung via USB. Untuk Tailscale: "100.x.y.z:5555".
+# Bisa juga ditimpa lewat env RADAR_ADB_SERIAL.
+serial = ""
+adb_path = "adb"
+min_battery = 25        # % — run ditunda bila baterai di bawah ini
+max_temp_c = 42.0       # °C — run ditunda bila HP terlalu panas
+
+[storage]
+db_url = "sqlite:///data/radar.db"     # di VPS bisa postgresql://... (lebih aman lewat env RADAR_DB_URL)
+raw_dir = "data/raw"                    # XML + screenshot mentah per halaman (bukti & bahan tuning)
+save_screenshots = true
+save_xml = true
+
+[pacing]                # jeda acak antar aksi (detik) — jangan dipercepat
+min_delay_s = 2.5
+max_delay_s = 7.0
+long_pause_every = 8
+long_pause_min_s = 15.0
+long_pause_max_s = 40.0
+store_pause_min_s = 20.0
+store_pause_max_s = 60.0
+tap_jitter_px = 12
+
+[limits]
+daily_page_quota = 250            # laporan: batas aman 150–400 halaman/hari per HP
+# max_pages_per_store = 3         # default plugin = 3 layar tab Terbaru per toko
+cooldown_hours_after_stop = 48    # setelah CAPTCHA/login/peringatan akun, run ditahan 48 jam
+max_soft_errors = 5
+timezone = "Asia/Jakarta"
+
+[scoring]
+window_days = 14                  # pertumbuhan dihitung dalam 7–14 hari terakhir
+min_span_days = 3.0               # minimal jarak 2 snapshot agar skor dihitung
+fresh_days = 21
+velocity_ref = 100.0
+breakout_threshold = 60.0
+rising_threshold = 35.0
+min_velocity = 2.0
+
+[notify]
+# Isi env RADAR_TG_TOKEN dan RADAR_TG_CHAT (bot Telegram) untuk notifikasi auto-stop. Jangan tulis token di file ini.
+telegram_token_env = "RADAR_TG_TOKEN"
+telegram_chat_env = "RADAR_TG_CHAT"
+
+# --- Penyesuaian selector per marketplace (opsional). Pakai `python -m radar capture -m shopee`
+# --- di halaman toko untuk melihat teks tombol yang sebenarnya, lalu ubah di sini.
+# [marketplaces.shopee]
+# package = "com.shopee.id"
+# nav_steps = [
+#   { pattern = "^Produk$", optional = true },
+#   { pattern = "^Terbaru$" },
+# ]
+# [marketplaces.shopee.card_rules]
+# min_title_len = 12
+# ignore_patterns = ["^voucher", "pengikut"]
+
+# [marketplaces.tokopedia]
+# nav_steps = [
+#   { pattern = "^Produk$", optional = true },
+#   { pattern = "^(Urutkan|Urutan)$", optional = true },
+#   { pattern = "^Terbaru$" },
+#   { pattern = "^(Terapkan|Tampilkan)$", optional = true },
+# ]
+
+# --- Toko benchmark (30–50 toko). Isi link toko yang biasa kamu buka di browser.
+[[stores]]
+marketplace = "shopee"
+key = "contoh-toko-1"
+name = "Contoh Toko Dapur 1"
+url = "https://shopee.co.id/nama_toko_1"
+category = "dapur"
+
+[[stores]]
+marketplace = "shopee"
+key = "contoh-toko-2"
+name = "Contoh Toko Dapur 2"
+url = "https://shopee.co.id/nama_toko_2"
+category = "dapur"
+
+[[stores]]
+marketplace = "tokopedia"
+key = "contoh-tokped-1"
+name = "Contoh Tokopedia 1"
+url = "https://www.tokopedia.com/nama-toko-1"
+category = "dapur"
+
+[[stores]]
+marketplace = "blibli"
+key = "contoh-blibli-1"
+name = "Contoh Blibli 1"
+url = "https://www.blibli.com/merchant/nama-toko-1/KODE-60001"
+category = "dapur"
+
+
+# =====================================================================================================
+# Model analytics lain. Semua model berbagi HP & kuota harian [limits].daily_page_quota di atas;
+# daily_page_cap = jatah halaman per model per hari (target yang tidak kebagian dikerjakan duluan besok).
+# Jalankan:  python -m radar <model> collect   lalu   python -m radar <model> report
+# =====================================================================================================
+
+# --- 1. Review & Pain-Point Mining: ulasan 1–3★ produk pesaing → peta keluhan.
+[jobs.reviews]
+daily_page_cap = 50          # ±9 halaman per produk (halaman produk + 3 bintang × 2 layar)
+stars = [1, 2, 3]
+pages_per_star = 2
+rescan_days = 7              # produk yang sudah dibaca dalam 7 hari dilewati
+classifier = "rules"         # "rules" (offline, gratis) atau "claude" (lihat README: data & biaya)
+# claude_model = "claude-opus-5-5"
+# claude_batch_size = 40
+
+[[jobs.reviews.targets]]
+marketplace = "shopee"
+name = "Serum pesaing A"
+url = "https://shopee.co.id/Serum-Pesaing-A-i.111111.222222"
+category = "skincare"
+
+[[jobs.reviews.targets]]
+marketplace = "tokopedia"
+name = "Serum pesaing B"
+url = "https://www.tokopedia.com/toko-pesaing/serum-b"
+category = "skincare"
+
+# --- 2. Share of Shelf & Ad Tracking: top-N hasil pencarian per kata kunci, 3x sehari.
+[jobs.shelf]
+daily_page_cap = 60          # top_n 12 ≈ 3 layar per kata kunci per sesi
+top_n = 12
+max_pages = 4
+marketplaces = ["shopee", "tokopedia"]
+keywords = ["serum niacinamide", "sunscreen spf 50", "toner exfoliating"]
+my_brands = ["Glowia"]       # merek Anda (dihitung di kolom "slot merek Anda")
+# alias merek: nama yang ditulis penjual di judul
+[jobs.shelf.brands]
+Glowia = ["glowia"]
+Somethinc = ["somethinc"]
+Skintific = ["skintific"]
+
+# --- 4. Brand Protection & MAP Monitoring: cari merek Anda, tandai harga < MAP & dugaan palsu.
+[jobs.brand]
+daily_page_cap = 40
+top_n = 40
+max_pages = 6
+max_detail_per_keyword = 5   # halaman detail hanya dibuka untuk listing yang mencurigakan
+counterfeit_price_ratio = 0.6
+counterfeit_words = ["kw", "replika", "grade ori", "mirip ori", "ori china", "non ori", "tiruan"]
+
+[[jobs.brand.brands]]
+name = "Glowia"
+aliases = ["glowia"]
+map_price = 89000            # harga minimum yang diizinkan (Rp)
+tolerance_pct = 2
+official_stores = ["Glowia Official"]
+keywords = ["glowia serum", "glowia toner"]
+marketplaces = ["shopee", "tokopedia", "blibli"]
+map_rules = [
+  { match = "100ml", map_price = 129000 },
+  { match = "travel", map_price = 49000 },
+]
+
+# --- 5. Stockout Alert: stok per varian SKU pesaing, peringatan saat habis/menipis.
+[jobs.stock]
+daily_page_cap = 30          # 1 halaman + 1 per varian yang diketuk
+per_variant = true
+max_variant_taps = 8
+low_stock = 10
+
+[[jobs.stock.targets]]
+marketplace = "shopee"
+name = "Hoodie pesaing (best seller)"
+url = "https://shopee.co.id/Hoodie-Pesaing-i.333333.444444"
+keyword = "hoodie polos"     # dipakai di saran "naikkan iklan untuk kata kunci ..."
+
+# --- 6. Promo & Visual Offer Analytics: voucher, flash sale, pola kartu laris, pada momen ramai.
+[jobs.promo]
+daily_page_cap = 40
+pages_per_store = 3
+top_n = 12
+payday_days = [25, 26, 27, 28, 29, 30, 31, 1, 2, 3]
+prime_hours = [19, 22]
+prime_time_every_day = false # --only-moments: true = jalan juga tiap malam biasa jam 19–22
+marketplaces = ["shopee"]
+keywords = ["serum wajah"]   # kartu top-N hasil pencarian
+
+[[jobs.promo.targets]]
+marketplace = "shopee"
+name = "Toko pesaing A"
+url = "https://shopee.co.id/toko_pesaing_a"

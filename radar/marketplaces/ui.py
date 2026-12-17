@@ -1,0 +1,76 @@
+"""Selector default untuk halaman selain tab Terbaru toko: pencarian, detail produk, daftar ulasan,
+pilihan varian/stok, dan halaman depan toko (voucher, flash sale, paket).
+
+Semua berupa regex teks yang terlihat di layar (bukan resource-id), karena teks lebih jarang berubah.
+Nilai di sini TEBAKAN AWAL berdasarkan tampilan umum aplikasi; cocokkan dengan HP asli memakai
+`python -m radar capture -m <marketplace>` lalu timpa di config: [marketplaces.<nama>.ui].
+"""
+from __future__ import annotations
+
+COMMON_UI: dict = {
+    # ---------------------------------------------------------------- pencarian
+    "search_url": "",
+    "search_max_pages": 3,
+
+    # ---------------------------------------------------------------- detail produk
+    # Toko penjual: teks di dekat tombol "Kunjungi Toko".
+    "store_anchor": r"^(kunjungi toko|lihat toko|kunjungi|kunjungi merchant)$",
+    "store_ignore": [r"^aktif", r"online", r"pengikut", r"^\d", r"^(ikuti|chat|follow)", r"terakhir",
+                     r"^(kota|kab\.?) ", r"produk$", r"penilaian", r"^(star|mall|official)"],
+    "product_ignore": [r"^(beli|keranjang|chat|bagikan|favorit)", r"^(rincian|spesifikasi|deskripsi)", r"^pilih",
+                       r"^aktif", r"lainnya dari", r"^(penilaian|ulasan)"],
+
+    # ---------------------------------------------------------------- ulasan (model 1)
+    # Dari halaman produk ke daftar ulasan.
+    "review_open": [
+        {"pattern": r"^lihat semua", "near": r"(penilaian produk|ulasan pembeli|ulasan|rating & ulasan)",
+         "scrolls": 3, "note": "tombol Lihat Semua di bagian ulasan"},
+    ],
+    # Chip filter bintang. {n} diganti 1..5.
+    "star_filter": r"^(★\s*)?{n}(\s*bintang|\s*★)?(\s*\([\d.,]+\s*(rb|jt)?\+?\))?$",
+    "review_date": (r"(\d{4}-\d{2}-\d{2}(\s+\d{1,2}:\d{2})?|\d+\s+(detik|menit|jam|hari|minggu|bulan|tahun)\s+lalu"
+                    r"|^hari ini$|^kemarin$|\d{1,2}\s+(jan|feb|mar|apr|mei|jun|jul|agu|agt|sep|okt|nov|des)\w*\s+\d{4})"),
+    "review_variant": r"^(?:variasi|varian|variant|tipe)\s*:\s*(.+)$",
+    "review_rating": r"(?:^|\s)([1-5])\s*(?:bintang|stars?|/\s*5)|rating\s*:?\s*([1-5])",
+    "review_ignore": [r"^membantu", r"^\d+$", r"^(respon|balasan|tanggapan) penjual", r"^lihat (balasan|lainnya|semua)",
+                      r"^laporkan", r"^(semua|dengan foto|dengan video|komentar)", r"^\d+\s*(orang )?terbantu",
+                      r"^(ulasan|penilaian) (produk|pembeli)", r"^urutkan", r"^filter"],
+    "review_end": [r"tidak ada (ulasan|penilaian) lagi", r"^belum ada (ulasan|penilaian)", r"semua ulasan sudah"],
+
+    # ---------------------------------------------------------------- varian & stok (model 5)
+    "variant_open": [],     # langkah membuka panel varian bila tidak tampil langsung di halaman produk
+    "variant_header": r"^(warna|ukuran|variasi|varian|size|tipe|model|pilihan|isi|rasa|motif)\b",
+    "variant_stop": r"^(stok|jumlah|kuantitas|sisa|deskripsi|detail|spesifikasi|pengiriman|rincian)\b",
+    "variant_out": r"(stok habis|habis|tidak tersedia|kosong)",
+    "stock_count": [r"stok\s*(?:total)?\s*:?\s*(?:sisa\s*)?(\d[\d.]*)", r"sisa\s+(\d[\d.]*)", r"tersisa\s+(\d[\d.]*)"],
+    "stock_out": r"^(stok habis|habis|stok kosong|barang habis|tidak tersedia)",
+    "variant_close": [],    # tombol tutup panel varian (default: tombol kembali)
+
+    # ---------------------------------------------------------------- promo toko (model 6)
+    "voucher": r"(voucher|kupon|diskon|potongan|cashback)\s+(rp\s?[\d.,]+\s*(rb|k)?|\d{1,2}\s*%)",
+    "voucher_min": r"min(?:\.|imal)?\s*(?:belanja|blj|pembelian|transaksi)\s*rp\s?([\d.,]+\s*(?:rb|k|jt)?)",
+    "voucher_max": r"maks(?:\.|imal)?\s*(?:diskon|potongan)?\s*rp\s?([\d.,]+\s*(?:rb|k|jt)?)",
+    "flash_sale": r"(flash sale|promo kilat|flash deals?|kejar diskon|serba kilat)",
+    "countdown": r"(\d{1,2}):(\d{2}):(\d{2})",
+    "flash_upcoming": r"(segera|dimulai|mulai)\s*(pukul|jam)?\s*(\d{1,2})[.:](\d{2})",
+    "bundle": (r"(paket|bundl|kombo|combo|beli\s*\d+\s*(gratis|free)\s*\d+|buy\s*\d+\s*get\s*\d+|"
+               r"isi\s*\d+|\d+\s*pcs|hemat\s+beli|beli banyak|grosir)"),
+    "gift": r"(gratis|free|bonus|hadiah)\b(?!\s*ongkir)",
+}
+
+SHOPEE_UI: dict = {
+    "search_url": "https://shopee.co.id/search?keyword={q}",
+    "variant_open": [{"pattern": r"^(pilih\s+)?variasi", "optional": True, "scrolls": 1,
+                      "note": "baris Variasi di halaman produk (bukan tombol Beli)"}],
+}
+
+TOKOPEDIA_UI: dict = {
+    "search_url": "https://www.tokopedia.com/search?q={q}",
+    "review_open": [{"pattern": r"^lihat semua", "near": r"(ulasan pembeli|ulasan|rating & ulasan)", "scrolls": 3}],
+}
+
+BLIBLI_UI: dict = {
+    "search_url": "https://www.blibli.com/cari/{q}",
+    "review_open": [{"pattern": r"^(lihat semua|semua ulasan)", "near": r"(ulasan|review)", "scrolls": 3}],
+    "variant_open": [{"pattern": r"^pilih (varian|ukuran|warna)", "optional": True, "scrolls": 1}],
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Promo analytics: 19:30 WIB, hanya tanggal kembar/gajian (RADAR_ARGS_promo=--only-moments)
+
+[Timer]
+OnCalendar=*-*-* 19:30:00 Asia/Jakarta
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

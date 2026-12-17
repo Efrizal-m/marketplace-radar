@@ -1,0 +1,10 @@
+[Unit]
+Description=Jadwal radar: 2x seminggu (Selasa & Jumat pagi WIB, jam mulai diacak)
+
+[Timer]
+OnCalendar=Tue,Fri *-*-* 08:00:00 Asia/Jakarta
+RandomizedDelaySec=3h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -497,8 +497,3 @@ journalctl -u radar-job@stock.service -n 50
 Opsi tambahan per model dibaca dari `/etc/marketplace-radar.env`, mis. `RADAR_ARGS_promo=--only-moments`.
 Tanpa systemd: pakai baris di `deploy/crontab.example` (`deploy/run_job.sh <model>`). Laporan terbaru tiap model
 ditulis ke `reports/<model>_latest.html`; buka lewat SSH tunnel atau salin ke laptop.
-# marketplace-radar
-# marketplace-radar
-# marketplace-radar
-# marketplace-radar
-# marketplace-radar

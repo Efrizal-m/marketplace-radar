@@ -1,0 +1,101 @@
+"""Model 3 — Early Winning Product Radar: orkestrasi satu sesi pengambilan tab Produk Terbaru.
+
+Per toko: buka link toko di aplikasi -> tap tab Produk -> urutan Terbaru -> baca kartu produk
+dari beberapa layar (scroll) -> simpan snapshot + XML/screenshot mentah.
+HP hanya mengumpulkan data mentah; skor dihitung di server (sesuai laporan Fase 3).
+Kerangka sesi (preflight, pengaman, observe, loop) ada di radar/session.py dan dipakai semua model.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+from .cards import ProductCard
+from .marketplaces import NavigationError, Store
+from .session import (BaseSession, HardStop, Observation, QuotaReached, RunResult, SoftSkip,  # noqa: F401
+                      StoreResult)
+from .uixml import all_labels
+
+log = logging.getLogger(__name__)
+
+
+def _completeness(c: ProductCard) -> tuple:
+    return (c.sold is not None, c.price is not None, c.rating is not None, c.bounds.height)
+
+
+class Collector(BaseSession):
+    job = "radar"
+    target_noun = "toko"
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.max_pages = self.cfg.limits.max_pages_per_store or self.plugin.max_pages_per_store
+
+    # kompatibel dengan kode lama
+    def observe(self, store, label, expect_cards=False, screenshot=None):  # type: ignore[override]
+        obs: Observation = super().observe(store, label, expect_cards, screenshot)
+        return obs.root, obs.cards, obs.shot
+
+    def navigate_to_newest(self, store: Store) -> None:
+        for i, step in enumerate(self.plugin.nav_steps):
+            root, _, _ = self.observe(store, f"nav{i}")
+            if not self.tap_text(root, step.pattern):
+                if step.optional:
+                    continue
+                raise NavigationError(f"Tidak menemukan '{step.pattern}' ({step.note}). "
+                                      f"Lihat XML mentah lalu sesuaikan nav_steps di config.")
+
+    def collect_store(self, store: Store) -> StoreResult:
+        res = StoreResult(store=store)
+        pages_before = self.pages
+        self.plugin.validate_store(store)
+        self.db.upsert_store(store.marketplace, store.key, store.name, store.url, store.category)
+        self.open(store.url)
+        self.navigate_to_newest(store)
+
+        collected: dict[str, tuple[ProductCard, int, Optional[str]]] = {}
+        order: list[str] = []
+        quota_hit: Optional[QuotaReached] = None
+        for page in range(1, self.max_pages + 1):
+            try:
+                root, cards, shot = self.observe(store, f"p{page}", expect_cards=True)
+            except QuotaReached as e:
+                quota_hit = e      # simpan yang sudah terbaca, lalu hentikan run
+                break
+            new = 0
+            for c in cards:
+                if c.key not in collected:
+                    collected[c.key] = (c, page, shot)
+                    order.append(c.key)
+                    new += 1
+                elif _completeness(c) > _completeness(collected[c.key][0]):
+                    collected[c.key] = (c, collected[c.key][1], shot)
+            log.info("%s/%s halaman %d: %d kartu, %d baru", self.plugin.name, store.key, page, len(cards), new)
+            if page == 1 and not cards:
+                raise SoftSkip("tidak ada kartu produk terbaca di halaman pertama (cek selector)")
+            if new == 0 or self.plugin.is_end_of_list(all_labels(root)) or page == self.max_pages:
+                break
+            self.scroll()
+
+        now = self.clock()
+        for rank, key in enumerate(order, start=1):
+            card, page, shot = collected[key]
+            pid = self.db.match_or_create_product(store.marketplace, store.key, card, now, rank)
+            self.db.add_snapshot(self.run_id, pid, now, card, rank, page, shot)
+        self.db.commit()
+        res.cards = len(order)
+        res.pages = self.pages - pages_before
+        if quota_hit:
+            raise quota_hit
+        return res
+
+    process = collect_store
+
+    def order_targets(self, stores: list[Store]) -> list[Store]:
+        """Toko yang paling lama tidak diambil didahulukan (supaya kuota habis tetap adil)."""
+        last = {(r[0], r[1]): r[2] for r in self.db.query(
+            "SELECT p.marketplace, p.store_key, MAX(s.captured_at) FROM snapshots s "
+            "JOIN products p ON p.id = s.product_id GROUP BY p.marketplace, p.store_key")}
+        return sorted(stores, key=lambda s: last.get((s.marketplace, s.key)) or "")
+
+    order_stores = order_targets

@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtualenv
+.venv/
+venv/
+env/
+
+# Konfigurasi lokal & rahasia (pakai config.example.toml / *.env.example sebagai contoh)
+config.toml
+*.env
+!*.env.example
+.env
+
+# Data hasil jalan: database, lock HP, XML/screenshot mentah, laporan
+data/
+reports/
+captures/
+*.db
+*.sqlite3
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store

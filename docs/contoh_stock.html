@@ -1,0 +1,19 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Stockout Alert</title><style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:24px;color:#1d1d1f;background:#fafafa}
+h1{font-size:22px;margin:0 0 4px} .sub{color:#666;margin-bottom:18px;font-size:13px}
+table{border-collapse:collapse;width:100%;background:#fff;font-size:13px}
+th,td{padding:8px 10px;border-bottom:1px solid #eee;text-align:left;vertical-align:top}
+th{background:#f3f3f5;position:sticky;top:0;font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.lb{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700}
+.BREAKOUT{background:#ffe1d6;color:#b3261e}.NAIK{background:#fff1c2;color:#7a5900}.BARU{background:#dcefff;color:#0b5394}
+.lb-{background:#eee;color:#777} img{border-radius:6px;border:1px solid #ddd}
+.filters{margin:10px 0 14px} .filters a{margin-right:10px} .muted{color:#888;font-size:12px}
+section{margin-top:28px} .bar{height:6px;background:#eee;border-radius:3px;width:80px}
+.bar>div{height:6px;border-radius:3px;background:#e4572e}
+</style></head>
+<body><h1>Stockout Alert</h1><div class="sub">CONTOH dari HP tiruan (data uji), bukan data marketplace sungguhan</div><section><h3>Peringatan stok</h3><table><thead><tr><th>Waktu (UTC)</th><th>MP</th><th>Jenis</th><th>Pesan</th></tr></thead><tbody><tr><td><span>2026-12-02T02:00</span></td><td><span>shopee</span></td><td><span>habis</span></td><td><span>[radar/stock] shopee: &#x27;Hoodie Polos Fleece Tebal Unisex Premium&#x27; varian Hitam HABIS. Saran: pertimbangkan menaikkan iklan untuk kata kunci &#x27;hoodie polos&#x27;.</span></td></tr></tbody></table></section><section><h3>Papan stok per varian</h3><p class='muted'>Laku/hari = selisih angka stok publik dibagi jarak waktu; restock membuatnya kosong.</p><table><thead><tr><th>MP</th><th>Produk</th><th>Varian</th><th>Status</th><th>Stok</th><th>Cek sebelumnya</th><th>Perkiraan laku/hari</th><th>Harga</th><th>Dicek (UTC)</th></tr></thead><tbody><tr><td><span>shopee</span></td><td><span>Hoodie Polos Fleece Tebal Unisex Premium</span></td><td><span>Hitam</span></td><td><span class='lb BREAKOUT'>HABIS</span></td><td><span class='n'>0</span></td><td><span class='n'>23</span></td><td><span class='n'>23.0</span></td><td><span>-</span></td><td><span>2026-12-02T02:00</span></td></tr><tr><td><span>shopee</span></td><td><span>Hoodie Polos Fleece Tebal Unisex Premium</span></td><td><span>Abu</span></td><td><span class='lb NAIK'>menipis</span></td><td><span class='n'>3</span></td><td><span class='n'>4</span></td><td><span class='n'>1.0</span></td><td><span>Rp129.000</span></td><td><span>2026-12-02T02:00</span></td></tr></tbody></table></section>
+<section><h3>Run terakhir</h3><table><thead><tr><th>#</th><th>Marketplace</th><th>Mulai (UTC)</th><th>Status</th>
+<th>Halaman</th><th>Catatan</th></tr></thead><tbody><tr><td>2</td><td>shopee</td><td>2026-12-02T02:00:00Z</td><td>ok</td><td class='n'>4</td><td>1/1 SKU berhasil</td></tr><tr><td>1</td><td>shopee</td><td>2026-12-01T02:00:00Z</td><td>ok</td><td class='n'>5</td><td>1/1 SKU berhasil</td></tr></tbody></table></section>
+</body></html>

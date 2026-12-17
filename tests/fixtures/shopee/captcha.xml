@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.shopee.id" content-desc="" clickable="false" selected="false" bounds="[0,0][1080,2400]">
+<node index="0" text="Verifikasi keamanan" resource-id="" class="android.widget.TextView" package="com.shopee.id" content-desc="" clickable="false" selected="false" bounds="[100,600][980,680]" />
+<node index="1" text="Geser kepingan puzzle untuk melanjutkan" resource-id="" class="android.widget.TextView" package="com.shopee.id" content-desc="" clickable="false" selected="false" bounds="[100,700][980,760]" />
+</node></hierarchy>

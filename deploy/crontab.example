@@ -1,0 +1,12 @@
+# Alternatif systemd timer: `crontab -e` sebagai user radar. Selasa & Jumat 08:00 WIB
+# (pastikan zona waktu VPS = Asia/Jakarta: timedatectl set-timezone Asia/Jakarta), jeda acak di run_collect.sh.
+0 8 * * 2,5  /opt/marketplace-radar/deploy/run_collect.sh >> /opt/marketplace-radar/data/cron.log 2>&1
+# Versi Docker:
+# 0 8 * * 2,5  cd /opt/marketplace-radar && docker compose -f deploy/docker-compose.yml run --rm radar collect -m all >> data/cron.log 2>&1
+
+# Model analytics lain (aktifkan yang dipakai saja). Jeda acak & antre HP diatur di run_job.sh.
+30 10 * * *      /opt/marketplace-radar/deploy/run_job.sh reviews >> /opt/marketplace-radar/data/cron.log 2>&1
+0 9,13,20 * * *  /opt/marketplace-radar/deploy/run_job.sh shelf   >> /opt/marketplace-radar/data/cron.log 2>&1
+0 14 * * 1,3,5   /opt/marketplace-radar/deploy/run_job.sh brand   >> /opt/marketplace-radar/data/cron.log 2>&1
+0 7 * * *        /opt/marketplace-radar/deploy/run_job.sh stock   >> /opt/marketplace-radar/data/cron.log 2>&1
+30 19 * * *      /opt/marketplace-radar/deploy/run_job.sh promo --only-moments >> /opt/marketplace-radar/data/cron.log 2>&1

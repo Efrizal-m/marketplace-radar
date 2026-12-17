@@ -1,0 +1,14 @@
+[Unit]
+Description=Marketplace radar - model %i (satu sesi)
+Wants=network-online.target tailscaled.service
+After=network-online.target tailscaled.service
+
+[Service]
+Type=oneshot
+User=radar
+WorkingDirectory=/opt/marketplace-radar
+EnvironmentFile=-/etc/marketplace-radar.env
+# Opsi tambahan per model (mis. RADAR_ARGS_promo=--only-moments) dibaca dari environment file
+ExecStart=/bin/bash -c 'exec /opt/marketplace-radar/deploy/run_job.sh %i $${RADAR_ARGS_%i:-}'
+TimeoutStartSec=4h
+Nice=5

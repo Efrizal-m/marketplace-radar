@@ -1,0 +1,14 @@
+[Unit]
+Description=Early Winning Product Radar - dashboard (hanya localhost/Tailscale)
+After=network-online.target
+
+[Service]
+User=radar
+WorkingDirectory=/opt/marketplace-radar
+EnvironmentFile=-/etc/marketplace-radar.env
+# Default 127.0.0.1: buka lewat SSH tunnel. Untuk Tailscale ganti --host ke IP 100.x VPS.
+ExecStart=/opt/marketplace-radar/.venv/bin/python -m radar -c config.toml serve --host 127.0.0.1 --port 8080
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

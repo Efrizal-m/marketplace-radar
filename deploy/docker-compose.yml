@@ -1,0 +1,21 @@
+# Jalankan dari folder utama proyek:  docker compose -f deploy/docker-compose.yml run --rm radar doctor
+# network_mode host: container memakai jaringan VPS, termasuk Tailscale (100.x) ke HP.
+services:
+  radar:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    network_mode: host
+    env_file: [ /etc/marketplace-radar.env ]
+    volumes:
+      - ../config.toml:/app/config.toml:ro
+      - ../data:/app/data
+      - ../reports:/app/reports
+  web:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    network_mode: host
+    env_file: [ /etc/marketplace-radar.env ]
+    command: ["serve", "--host", "127.0.0.1", "--port", "8080"]
+    restart: unless-stopped
+    volumes:
+      - ../config.toml:/app/config.toml:ro
+      - ../data:/app/data
+      - ../reports:/app/reports

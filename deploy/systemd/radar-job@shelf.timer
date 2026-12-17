@@ -1,0 +1,12 @@
+[Unit]
+Description=Share of shelf: 3x sehari (pagi, siang, malam WIB)
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 Asia/Jakarta
+OnCalendar=*-*-* 13:00:00 Asia/Jakarta
+OnCalendar=*-*-* 20:00:00 Asia/Jakarta
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

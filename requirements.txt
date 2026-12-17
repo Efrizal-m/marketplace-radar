@@ -1,0 +1,4 @@
+# Inti radar hanya butuh Python 3.11+ (stdlib). Paket di bawah opsional tapi disarankan.
+Pillow>=10          # potong gambar kartu untuk laporan + deteksi layar hitam (FLAG_SECURE)
+# psycopg[binary]>=3.1   # aktifkan bila pakai PostgreSQL di VPS
+# anthropic          # hanya bila [jobs.reviews] classifier = "claude" (lihat README)

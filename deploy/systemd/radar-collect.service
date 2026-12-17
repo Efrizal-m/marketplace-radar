@@ -1,0 +1,14 @@
+[Unit]
+Description=Early Winning Product Radar - satu sesi pengambilan data
+Wants=network-online.target tailscaled.service
+After=network-online.target tailscaled.service
+
+[Service]
+Type=oneshot
+User=radar
+WorkingDirectory=/opt/marketplace-radar
+EnvironmentFile=-/etc/marketplace-radar.env
+ExecStart=/opt/marketplace-radar/deploy/run_collect.sh
+# sesi 40 toko x 3 marketplace dengan jeda acak bisa >2 jam
+TimeoutStartSec=6h
+Nice=5
