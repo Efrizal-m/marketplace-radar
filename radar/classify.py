@@ -32,15 +32,21 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
         r"\bmurahan\b", r"\btipis( banget| bgt)?\b", r"\bringkih", r"\brapuh", r"\bmelar", r"\bluntur", r"\bberbulu",
         r"\bmengelupas", r"\bkasar\b", r"\bgatal", r"\bpanas dipakai", r"tidak awet|ga(k)? awet|kurang awet"]),
     "ukuran": ("Ukuran tidak pas", [
-        r"\bkekecilan", r"\bkebesaran", r"\bkepanjangan", r"\bkependekan", r"\bkesempitan", r"\bkelonggaran",
+        r"\bke ?kecilan", r"\bke ?besaran", r"\bke ?panjangan", r"\bke ?pendekan", r"\bke ?sempitan",
+        r"\bke ?longgaran",
         r"ukuran\w* (tidak|gak|ga|nggak|kurang) (sesuai|pas)", r"size\w* (tidak|gak|ga|nggak) (sesuai|pas)",
-        r"\bukuran(nya)? (beda|kecil|besar)", r"tidak sesuai (size|ukuran)", r"\bsize chart"]),
+        r"\bukuran(nya)? (beda|kecil|besar)", r"tidak sesuai (size|ukuran)", r"\bsize chart",
+        r"\b(terlalu|kurang) (kecil|besar|pendek|panjang|sempit)", r"\b(kecil|sempit|pendek) (banget|bgt|sekali)\b",
+        r"\b(ga|gak|nggak|tidak|tdk) bisa (di ?)?(panjang|pendek)(in|kan)"]),
     "warna_beda": ("Warna / motif beda dari foto", [
         r"warna\w* (beda|berbeda|tidak sesuai|gak sesuai|ga sesuai|lain)", r"beda warna", r"salah warna",
         r"motif\w* (beda|berbeda|lain)", r"(beda|berbeda|tidak sesuai|gak sesuai) (dengan|sama|dari) (foto|gambar)",
         r"\bwarna(nya)? pudar"]),
     "tidak_sesuai": ("Tidak sesuai deskripsi / salah kirim", [
         r"tidak sesuai (deskripsi|pesanan|gambar|foto|iklan)", r"(gak|ga|nggak|tdk) sesuai", r"\bsalah kirim",
+        r"tidak sesuai (yang|yg|dengan|dgn|sama) (di ?pesan|pesanan|order|pilihan)",
+        r"\bbeda (dari|dr|dengan|dgn|sama) (pilihan|pesanan|yang dipesan|yg dipesan|foto|gambar)",
+        r"\bproduk\w* (diganti|ditukar)",
         r"\bdikirim(in)? (yang )?(salah|beda)", r"\bbeda (barang|produk|model)", r"\bzonk\b", r"\bnipu",
         r"\bpenipu", r"\bmenipu", r"\bscam", r"\bbohong", r"\bphp\b"]),
     "tidak_lengkap": ("Kurang / tidak lengkap", [

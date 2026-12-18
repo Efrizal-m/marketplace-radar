@@ -42,7 +42,7 @@ class StockSession(BaseSession):
             tries = 0
             while not found and tries < step.scrolls:
                 tries += 1
-                self.scroll()
+                self.scroll_search()
                 obs = self.observe(target, f"variant_open{i}s{tries}", screenshot=False)
                 found = self.tap_step(obs.root, step)
         return obs
@@ -53,7 +53,8 @@ class StockSession(BaseSession):
         self.open(target.url)
         obs = self.observe(target, "product")
         info = parse_product_page(obs.root, ui)
-        title = info.title or target.name
+        # judul bersih dari sisa lencana (Shopee: "0Tas Selempang ..." -> "Tas Selempang ...")
+        title = self.extractor.clean_title(info.title or "") or target.name
         self._open_variants(target)
         obs = self.observe(target, "variants")
         chips = parse_variants(obs.root, ui)

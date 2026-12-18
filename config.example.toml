@@ -129,9 +129,9 @@ category = "dapur"
 
 # --- 1. Review & Pain-Point Mining: ulasan 1–3★ produk pesaing → peta keluhan.
 [jobs.reviews]
-daily_page_cap = 50          # ±9 halaman per produk (halaman produk + 3 bintang × 2 layar)
+daily_page_cap = 60          # ±12 halaman per produk (Shopee: halaman produk + per bintang tombol filter + 2 layar)
 stars = [1, 2, 3]
-pages_per_star = 2
+pages_per_star = 2           # Shopee: ±1 kartu ulasan per layar (kartu berisi video); +1 ≈ +3 halaman per produk
 rescan_days = 7              # produk yang sudah dibaca dalam 7 hari dilewati
 classifier = "rules"         # "rules" (offline, gratis) atau "claude" (lihat README: data & biaya)
 # claude_model = "claude-opus-5-5"
@@ -140,7 +140,7 @@ classifier = "rules"         # "rules" (offline, gratis) atau "claude" (lihat RE
 [[jobs.reviews.targets]]
 marketplace = "shopee"
 name = "Serum pesaing A"
-url = "https://shopee.co.id/Serum-Pesaing-A-i.111111.222222"
+url = "https://shopee.co.id/product/111111/222222"   # Bagikan -> Salin Link, buka, salin alamat akhirnya
 category = "skincare"
 
 [[jobs.reviews.targets]]

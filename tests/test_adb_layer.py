@@ -43,6 +43,8 @@ FAKE_ADB = textwrap.dedent('''\
             print("package:com.shopee.id")
         elif cmd.startswith("am start"):
             print("Starting: Intent {{ act=android.intent.action.VIEW }}\\nStatus: ok")
+        elif "motionevent" in cmd and os.environ.get("FAKE_ADB_NO_MOTIONEVENT"):
+            print("Error: Unknown command: motionevent")
         sys.exit(0)
     sys.exit(1)
     ''')
@@ -81,6 +83,24 @@ def test_adb_commands_and_parsing(tmp_path, monkeypatch):
     assert "-d 'https://shopee.co.id/toko_a?x=1&y=2' -p com.shopee.id" in am
     assert any("input tap 10 20" in c for c in calls)
     assert any("input swipe 1 2 3 4 500" in c for c in calls)
+
+
+def test_drag_holds_before_release_and_falls_back_to_swipe(tmp_path, monkeypatch):
+    adb, log = _setup(tmp_path, monkeypatch)
+    d = AdbDevice("100.64.0.5:5555", adb_path=adb)
+    d.drag(500, 1300, 504, 600, 400)
+    cmd = [c for c in log.read_text().splitlines() if "motionevent" in c][0]
+    # sentuh 48 px di bawah titik mulai (melewati touch slop), geser, DIAM 0,4 detik, baru lepas: tanpa meluncur
+    assert "input motionevent DOWN 500 1348; input motionevent MOVE 500 1300; " in cmd
+    assert "input motionevent MOVE 504 600; sleep 0.40; input motionevent UP 504 600" in cmd
+    # Android < 11 (tanpa motionevent): pakai swipe biasa, dan seterusnya langsung swipe
+    monkeypatch.setenv("FAKE_ADB_NO_MOTIONEVENT", "1")
+    d.drag(500, 1300, 504, 600, 400)
+    d.drag(500, 1300, 504, 700, 400)
+    calls = log.read_text().splitlines()
+    assert sum("motionevent" in c for c in calls) == 2
+    assert any("input swipe 500 1300 504 600 600" in c for c in calls)
+    assert any("input swipe 500 1300 504 700 600" in c for c in calls)
 
 
 # ---------------------------------------------------------------- pembaca layar uiautomator2 (paket tiruan)

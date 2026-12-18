@@ -50,6 +50,7 @@ class Device(Protocol):
     def screencap(self) -> bytes: ...
     def tap(self, x: int, y: int) -> None: ...
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 400) -> None: ...
+    def drag(self, x1: int, y1: int, x2: int, y2: int, hold_ms: int = 400) -> None: ...
     def back(self) -> None: ...
     def wake(self) -> None: ...
     def open_url(self, url: str, package: str) -> None: ...
@@ -75,6 +76,7 @@ class AdbDevice:
         self._size: Optional[tuple[int, int]] = None
         self._u2: Any = None                       # uiautomator2.Device selama servernya jalan
         self._u2_off = ui_backend == "cli"         # True = baca layar dengan `uiautomator dump`
+        self._no_motionevent = False               # True = Android < 11: drag() memakai swipe biasa
 
     # ------------------------------------------------------------ raw
     def _cmd(self, *args: str) -> list[str]:
@@ -253,6 +255,33 @@ class AdbDevice:
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 400) -> None:
         self.shell(f"input swipe {int(x1)} {int(y1)} {int(x2)} {int(y2)} {int(duration_ms)}")
+
+    # Gerakan pertama sejauh ini melewati "touch slop" (8 dp): daftar mulai bergeser dari titik gerakan
+    # pertama, jadi jarak ini tidak ikut menggulir. Titik sentuh awal drag() = y1 + DRAG_KICK_PX.
+    DRAG_KICK_PX = 48
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, hold_ms: int = 400) -> None:
+        """Seret lalu diam sebentar sebelum melepas jari: daftar bergeser tepat (y1 - y2) px tanpa meluncur.
+
+        `input swipe` melepas jari selagi bergerak sehingga daftar meluncur (fling) ~20% lebih jauh dari
+        usapannya dan sulit diperkirakan; kartu berikutnya bisa terpotong di atas. Di HP uji (Android 15,
+        Shopee) seretan ini bergeser tepat 250 px untuk 250 px dan 152 px untuk 152 px. Jeda antar perintah
+        ~0,12 detik, jauh di bawah batas tekan-lama (0,4 detik). Butuh `input motionevent` (Android 11+);
+        bila tidak ada, jatuh ke swipe biasa."""
+        x1, y1, x2, y2 = (int(v) for v in (x1, y1, x2, y2))
+        if self._no_motionevent:
+            self.swipe(x1, y1, x2, y2, 600)
+            return
+        kick = self.DRAG_KICK_PX if y1 >= y2 else -self.DRAG_KICK_PX
+        steps = [f"input motionevent DOWN {x1} {y1 + kick}", f"input motionevent MOVE {x1} {y1}"]
+        for i in (1, 2, 3):
+            steps.append(f"input motionevent MOVE {x1 + (x2 - x1) * i // 3} {y1 + (y2 - y1) * i // 3}")
+        steps += [f"sleep {max(0, int(hold_ms)) / 1000:.2f}", f"input motionevent UP {x2} {y2}"]
+        out = self._run("shell", "; ".join(steps), check=False)
+        if re.search(r"(?i)unknown command|usage:", out):     # Android < 11: subperintah motionevent belum ada
+            self._no_motionevent = True
+            log.warning("input motionevent tidak tersedia (%s); drag memakai swipe biasa", out.strip()[:120])
+            self.swipe(x1, y1, x2, y2, 600)
 
     def back(self) -> None:
         self.shell("input keyevent KEYCODE_BACK")

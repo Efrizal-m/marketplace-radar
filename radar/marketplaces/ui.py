@@ -28,14 +28,19 @@ COMMON_UI: dict = {
     ],
     # Chip filter bintang. {n} diganti 1..5.
     "star_filter": r"^(★\s*)?{n}(\s*bintang|\s*★)?(\s*\([\d.,]+\s*(rb|jt)?\+?\))?$",
+    # Tanggal ulasan; Shopee menulis ulasan tahun ini tanpa tahun ("06 Mar"): bentuk itu hanya cocok bila
+    # labelnya persis tanggal saja.
     "review_date": (r"(\d{4}-\d{2}-\d{2}(\s+\d{1,2}:\d{2})?|\d+\s+(detik|menit|jam|hari|minggu|bulan|tahun)\s+lalu"
-                    r"|^hari ini$|^kemarin$|\d{1,2}\s+(jan|feb|mar|apr|mei|jun|jul|agu|agt|sep|okt|nov|des)\w*\s+\d{4})"),
+                    r"|^hari ini$|^kemarin$|\d{1,2}\s+(jan|feb|mar|apr|mei|jun|jul|agu|agt|sep|okt|nov|des)\w*\s+\d{4}"
+                    r"|^\d{1,2}\s+(jan|feb|mar|apr|mei|jun|jul|agu|agt|sep|okt|nov|des)[a-z]*$)"),
     "review_variant": r"^(?:variasi|varian|variant|tipe)\s*:\s*(.+)$",
     "review_rating": r"(?:^|\s)([1-5])\s*(?:bintang|stars?|/\s*5)|rating\s*:?\s*([1-5])",
     "review_ignore": [r"^membantu", r"^\d+$", r"^(respon|balasan|tanggapan) penjual", r"^lihat (balasan|lainnya|semua)",
                       r"^laporkan", r"^(semua|dengan foto|dengan video|komentar)", r"^\d+\s*(orang )?terbantu",
                       r"^(ulasan|penilaian) (produk|pembeli)", r"^urutkan", r"^filter"],
     "review_end": [r"tidak ada (ulasan|penilaian) lagi", r"^belum ada (ulasan|penilaian)", r"semua ulasan sudah"],
+    # Ulasan tambahan dari pembeli yang sama di kartu yang sama (Shopee: "Update Penilaian" + tanggal kedua).
+    "review_update": [r"^update (penilaian|ulasan)$", r"^(penilaian|ulasan) (diperbarui|tambahan)$"],
 
     # ---------------------------------------------------------------- varian & stok (model 5)
     "variant_open": [],     # langkah membuka panel varian bila tidak tampil langsung di halaman produk
@@ -62,6 +67,18 @@ COMMON_UI: dict = {
 
 SHOPEE_UI: dict = {
     "search_url": "https://shopee.co.id/search?keyword={q}",
+    # Aplikasi 3.87 (Des 2026): bagian ulasan di halaman produk tanpa tombol "Lihat Semua"; judul bagiannya
+    # ("4.8 ★ Penilaian Produk (19,4RB)") yang dibuka. Daftar "Penilaian & Ulasan": filter "Bintang" membuka popup
+    # pilihan select_star_1..5 + "OK"; satu bintang per kali (memilih baris lain menggantikan pilihan sebelumnya;
+    # tombolnya lalu bertuliskan "1 Bintang (59)"). Rating tiap ulasan berupa ikon icon_star1..5. Tiap ulasan satu
+    # kartu rating_card (dibaca & digulir per kartu); nama pengguna (author_username) tidak disimpan.
+    "review_open": [{"pattern": r"^Penilaian Produk$", "scrolls": 3, "note": "judul bagian ulasan"}],
+    "star_select": {"open": {"pattern": r"^Bintang$", "rid": r"star_filter$"},
+                    "pick": {"pattern": "", "rid": r"select_star_{n}$"},
+                    "confirm": {"pattern": r"^OK$"}},
+    "review_rating_id": r"icon_star(\d)$",
+    "review_ignore_ids": ["author_username"],
+    "review_card_id": r"rating_card$",
     "variant_open": [{"pattern": r"^(pilih\s+)?variasi", "optional": True, "scrolls": 1,
                       "note": "baris Variasi di halaman produk (bukan tombol Beli)"}],
 }

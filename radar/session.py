@@ -27,7 +27,7 @@ from .guardrails import HARD_STOP, Detector, Notifier, Pacer, ScreenState, png_l
 from .marketplaces import MarketplacePlugin, NavigationError, NavStep
 from .ocr import OcrEngine, OcrError, TesseractOcr, apply_ocr, default_breaker
 from .storage import Storage, utcnow
-from .uixml import UiDumpError, UiNode, find_by_text, parse_dump, to_xml
+from .uixml import Bounds, UiDumpError, UiNode, find_by_text, parse_dump, to_xml
 
 log = logging.getLogger(__name__)
 
@@ -428,7 +428,7 @@ class BaseSession:
             tries = 0
             while not found and tries < step.scrolls:
                 tries += 1
-                self.scroll()
+                self.scroll_search()
                 obs = self.observe(target, f"{label}{i}s{tries}")
                 found = self.tap_step(obs.root, step)
             if not found:
@@ -443,6 +443,28 @@ class BaseSession:
         x1, y1, x2, y2, dur = self.pacer.scroll_gesture(w, h)
         self.device.swipe(x1, y1, x2, y2, dur)
         self.pacer.wait()
+
+    def drag_scroll(self, distance: int, area: Optional[Bounds] = None) -> None:
+        """Geser isi daftar `area` ke atas tepat `distance` px (seret lalu tahan, tanpa meluncur), supaya
+        kartu berikutnya mulai utuh di atas daftar. Perangkat tanpa drag() memakai scroll() biasa."""
+        drag = getattr(self.device, "drag", None)
+        if drag is None:
+            self.scroll()
+            return
+        if area is None or area.height < 200:
+            w, h = self.device.screen_size()
+            area = Bounds(0, int(h * 0.12), w, int(h * 0.88))
+        x1, y1, x2, y2, hold = self.pacer.drag_gesture(area, distance)
+        drag(x1, y1, x2, y2, hold)
+        self.pacer.wait()
+
+    def scroll_search(self) -> None:
+        """Gulir untuk MENCARI tombol/judul di halaman: seret-tahan ~70% tinggi layar tanpa meluncur, sehingga
+        tiap bagian halaman pasti sempat tampil. Swipe biasa + meluncur bisa melompati judul yang dicari (di HP
+        uji, judul "Penilaian Produk" Shopee terlewat: layar berikutnya sudah di "Rangkuman Penilaian")."""
+        w, h = self.device.screen_size()
+        area = Bounds(0, int(h * 0.12), w, int(h * 0.88))
+        self.drag_scroll(int(area.height * 0.7), area)
 
     def scroll_up(self) -> None:
         w, h = self.device.screen_size()

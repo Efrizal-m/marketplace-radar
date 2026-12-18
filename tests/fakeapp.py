@@ -27,6 +27,7 @@ class N:
     scrollable: bool = False
     children: list["N"] = field(default_factory=list)
     enabled: bool = True
+    clip: bool = False      # isi hanya terlihat di dalam batas node ini (daftar ulasan), seperti uiautomator
 
 
 def _clip(b, vp):
@@ -41,7 +42,7 @@ def _visible(b, vp):
 def to_xml(root: N, package: str, vp=(0, H)) -> str:
     out = ["<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>", '<hierarchy rotation="0">']
 
-    def emit(n: N, idx: int, depth: int):
+    def emit(n: N, idx: int, depth: int, vp=vp):
         if not _visible(n.b, vp):
             return
         l, t, r, b = _clip(n.b, vp)
@@ -51,13 +52,14 @@ def to_xml(root: N, package: str, vp=(0, H)) -> str:
                  f'focused="false" scrollable="{str(n.scrollable).lower()}" long-clickable="false" password="false" '
                  f'selected="{str(n.selected).lower()}" bounds="[{l},{t}][{r},{b}]"')
         pad = "  " * depth
-        kids = [c for c in n.children if _visible(c.b, vp)]
+        kid_vp = (max(vp[0], n.b[1]), min(vp[1], n.b[3])) if n.clip else vp
+        kids = [c for c in n.children if _visible(c.b, kid_vp)]
         if not kids:
             out.append(f"{pad}<node {attrs} />")
             return
         out.append(f"{pad}<node {attrs}>")
         for i, c in enumerate(kids):
-            emit(c, i, depth + 1)
+            emit(c, i, depth + 1, kid_vp)
         out.append(f"{pad}</node>")
 
     emit(root, 0, 1)

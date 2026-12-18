@@ -27,6 +27,9 @@ class FakeReview:
     date: str = "2026-11-28 10:15"
     name: str = "a***r"
     reply: Optional[str] = None
+    media: bool = False                 # kartu berisi video/foto pembeli (kartu lebih tinggi)
+    update: Optional[str] = None        # Shopee "Update Penilaian": ulasan tambahan di kartu yang sama
+    update_date: str = "07 Mar"
 
 
 @dataclass
@@ -88,6 +91,7 @@ class FakeShop:
         self.forbidden_taps: list[str] = []
         self.opened: list[str] = []
         self.swipes: list[tuple] = []
+        self.drags: list[tuple] = []
         self.interrupt_at_dump = interrupt_at_dump
         self.reviews_offscreen = reviews_offscreen
         self.health_ = DeviceHealth(80, 33.0, True, False, self.pkg)
@@ -122,6 +126,8 @@ class FakeShop:
         kind = s["kind"]
         if kind == "product":
             self._render_product(root, s)
+        elif kind == "reviews" and self.mp == "shopee":
+            self._render_reviews_shopee(root, s)
         elif kind == "reviews":
             self._render_reviews(root, s)
         elif kind == "search":
@@ -166,8 +172,15 @@ class FakeShop:
         sv.children.append(N(TV, "Produk Lainnya dari Toko", (40, y(top), 700, y(top + 60))))
         sv.children.append(self._button("Lihat Semua", (780, y(top), 1040, y(top + 60)), None))
         rtop = 2500 if self.reviews_offscreen else top + 120
-        sv.children.append(N(TV, self.L["reviews_header"], (40, y(rtop), 700, y(rtop + 60))))
-        sv.children.append(self._button("Lihat Semua", (780, y(rtop), 1040, y(rtop + 60)), self._open_reviews))
+        if self.mp == "shopee":
+            # Shopee 3.87: "4.8 ★ Penilaian Produk (7)" tanpa tombol Lihat Semua; judulnya yang dibuka
+            sv.children.append(N(TV, it.rating, (40, y(rtop), 110, y(rtop + 60))))
+            hdr = N(TV, self.L["reviews_header"], (170, y(rtop), 450, y(rtop + 60)))
+            sv.children.append(self._hot_add(hdr, self._open_reviews, self.L["reviews_header"]))
+            sv.children.append(N(TV, f"({len(it.reviews)})", (460, y(rtop), 560, y(rtop + 60))))
+        else:
+            sv.children.append(N(TV, self.L["reviews_header"], (40, y(rtop), 700, y(rtop + 60))))
+            sv.children.append(self._button("Lihat Semua", (780, y(rtop), 1040, y(rtop + 60)), self._open_reviews))
         if it.reviews:
             r = it.reviews[0]
             sv.children.append(N(TV, r.text, (40, y(rtop + 100), 1040, y(rtop + 200))))
@@ -203,7 +216,7 @@ class FakeShop:
         it: FakeItem = self.items[s["url"]]
         off = s.get("offset", 0)
         root.children.append(N(TV, self.L["reviews_header"], (40, 100, 700, 160)))
-        lst = N("androidx.recyclerview.widget.RecyclerView", b=(0, 180, W, H), scrollable=True)
+        lst = N("androidx.recyclerview.widget.RecyclerView", b=(0, 180, W, H), scrollable=True, clip=True)
         root.children.append(lst)
         chips = N(VG, b=(0, 200 - off, W, 300 - off))
         chips.children.append(self._button("Semua", (0, 200 - off, 170, 300 - off), lambda: self._star(None)))
@@ -230,6 +243,130 @@ class FakeShop:
             lst.children.append(blk)
         end_t = 330 + len(revs) * 430 - off
         lst.children.append(N(TV, "Tidak ada ulasan lagi", (300, end_t + 20, 800, end_t + 80)))
+
+    def _render_reviews_shopee(self, root: N, s: dict) -> None:
+        """Daftar "Penilaian & Ulasan" ala Shopee 3.87: filter Bintang membuka popup pilihan ganda (select_star_N
+        + OK); tiap ulasan satu kartu rating_card (nama author_username, ikon icon_starN tanpa teks, Variasi,
+        teks, Lihat Lainnya, video, tanggal, Membantu); galeri video pembeli + kata kunci di atas daftar;
+        bilah Beli di bawah daftar. Isi daftar hanya terlihat di dalam batasnya (y 258–2169)."""
+        it: FakeItem = self.items[s["url"]]
+        top, bottom = 258, 2169
+        root.children.append(N(TV, "Penilaian & Ulasan", (126, 153, 605, 216)))
+        root.children.append(N(TV, "Penilaian Produk", (130, 300, 411, 343)))
+        root.children.append(N(TV, "Penilaian Toko", (687, 300, 933, 343)))
+        stars = s.get("stars")
+        revs = [r for r in it.reviews if not stars or r.stars in stars]
+        items: list[N] = []
+        acts: list[tuple[N, Callable, str]] = []    # tombol di dalam daftar; didaftarkan setelah digeser
+
+        def pill(text, sub, b, rid, action):
+            l, t, r, bt = b
+            n = N(VG, b=b, rid=rid, clickable=True,
+                  children=[N(TV, text, (l + 20, t + 16, r - 20, t + 54)),
+                            N(TV, sub, (l + 40, t + 58, r - 40, bt - 16), rid=rid.replace("filter", "sub_title"))])
+            if action:
+                acts.append((n, action, text))
+            return n
+
+        if not stars:
+            lab, sub = "Bintang", "Semua"
+        elif len(stars) == 1:
+            n1 = next(iter(stars))
+            lab, sub = f"{n1} Bintang", f"({sum(1 for r in it.reviews if r.stars == n1)})"
+        else:
+            lab, sub = "Bintang", ", ".join(str(n) for n in sorted(stars))
+        frow = N(VG, b=(0, 420, W, 526), rid="functional_filter")
+        frow.children += [pill("Semua", f"({len(it.reviews)})", (31, 420, 277, 526), "all_filter",
+                               lambda: self._apply_stars(None)),
+                          pill("Dgn Foto/Video", f"({sum(r.media for r in it.reviews)})", (288, 420, 535, 526),
+                               "media_filter", None),
+                          pill(lab, sub, (546, 420, 792, 526), "star_filter", self._open_star_popup),
+                          pill("Variasi", "(Semua)", (802, 420, 1048, 526), "variation_filter", None)]
+        items.append(frow)
+        items.append(N(VG, b=(148, 547, 441, 627), rid="keyword_button",
+                       children=[N(TV, "Kualitas bagus", (172, 568, 380, 606)), N(TV, "(1)", (380, 571, 417, 603))]))
+        items.append(N(TV, "Video dari Pembeli", (31, 688, 1048, 730)))
+        for i, who in enumerate(["pembeli_video", "k*****w"]):
+            x = 31 + i * 411
+            items.append(N(VG, b=(x, 762, x + 390, 1282), rid="comment_text", children=[
+                N("android.widget.FrameLayout", b=(x, 762, x + 390, 1282), rid="rn_vod_player_view_with_text"),
+                N(TV, who, (x + 63, 1230, x + 370, 1261))]))
+        t = 1315
+        for r in revs:
+            card = N(VG, b=(0, t, W, t), rid="rating_card")
+            kids = [N(VG, b=(31, t + 30, 94, t + 93), clickable=True, rid="user_avatar"),
+                    N(TV, r.name, (115, t + 45, 420, t + 82), rid="author_username"),
+                    N(VG, b=(31, t + 126, 220, t + 157), rid=f"icon_star{r.stars}")]
+            if r.variant:
+                kids.append(N(TV, "Variasi: " + r.variant, (31, t + 189, 600, t + 231)))
+            yy = t + 252
+            body = max(1, -(-len(r.text) // 38)) * 52
+            kids.append(N(TV, r.text, (31, yy, 1048, yy + body), rid="highlighted_text"))
+            yy += body + 18
+            kids.append(N(TV, "Lihat Lainnya", (826, yy, 1048, yy + 52)))
+            yy += 70
+            if r.media:
+                kids += [N("android.widget.FrameLayout", b=(33, yy, 537, yy + 300), rid="rn_vod_player_view_with_text"),
+                         N(TV, "0:11", (475, yy + 250, 527, yy + 287))]
+                yy += 330
+            # tanggal + Membantu, lalu balasan penjual (satu teks "Respon Penjual: ...") seperti aplikasi asli
+            kids += [N(TV, r.date, (31, yy + 20, 400, yy + 57), rid="timestamp"),
+                     N(TV, "Membantu (2)", (762, yy + 20, 996, yy + 57), rid="like_number_label")]
+            yy += 70
+            if r.reply:
+                kids.append(N(TV, f"Respon Penjual: {r.reply}", (52, yy + 10, 940, yy + 58)))
+                yy += 80
+            if r.update:
+                ub = max(1, -(-len(r.update) // 38)) * 52
+                kids += [N(TV, "Update Penilaian", (52, yy + 10, 330, yy + 52)),
+                         N(TV, r.update, (31, yy + 62, 1048, yy + 62 + ub), rid="highlighted_text"),
+                         N(TV, r.update_date, (31, yy + 80 + ub, 400, yy + 117 + ub), rid="timestamp")]
+                yy += 130 + ub
+                if r.reply:
+                    kids.append(N(TV, f"Respon Penjual: {r.reply}", (52, yy + 10, 940, yy + 58)))
+                    yy += 80
+            card.b = (0, t, W, yy + 20)
+            card.children = kids
+            items.append(N(VG, b=card.b, rid="comment_text", children=[card]))
+            t = yy + 20
+        # daftar berhenti di ujung isi (seperti aplikasi asli): offset dibatasi
+        off = s["offset"] = min(s.get("offset", 0), max(0, t + 30 - bottom))
+        lst = N("android.widget.ScrollView", b=(0, top, W, bottom), scrollable=True, rid="rating_list", clip=True)
+        for n in items:
+            self._shift(n, -off)
+            lst.children.append(n)
+        for n, act, lab in acts:            # hanya bagian yang terlihat di dalam daftar yang bisa disentuh
+            if n.b[3] > top and n.b[1] < bottom:
+                self._hot.append(((n.b[0], max(n.b[1], top), n.b[2], min(n.b[3], bottom)), act, lab))
+        root.children.append(lst)
+        bar = N(VG, b=(0, 2170, W, 2295))
+        for i, lab in enumerate(["Chat", "Masukkan Keranjang", "Beli Dengan Voucher"]):
+            bar.children.append(self._forbidden(lab, (i * 360, 2170, i * 360 + 350, 2295)))
+        root.children.append(bar)
+        if s.get("popup"):
+            self._hot = []                  # popup menutupi layar: hanya isinya yang bisa disentuh
+            pop = N(VG, b=(0, 1455, W, 2295), rid="star_select_popup")
+            for i, n in enumerate([5, 4, 3, 2, 1]):
+                ty = 1455 + i * 136
+                row = N(VG, b=(0, ty, W, ty + 136), rid=f"select_star_{n}",
+                        children=[N(TV, str(sum(1 for r in it.reviews if r.stars == n)), (300, ty + 48, 420, ty + 88))])
+                pop.children.append(self._hot_add(row, (lambda n=n: self._pick_star(n)), f"select_star_{n}"))
+            pop.children.append(self._button("Hapus", (21, 2180, 532, 2262), lambda: self._apply_stars(None)))
+            pop.children.append(self._button("OK", (550, 2180, 1061, 2262),
+                                             lambda: self._apply_stars(set(self.cur["picked"]) or None)))
+            root.children.append(pop)
+
+    @staticmethod
+    def _walk(n: N):
+        yield n
+        for c in n.children:
+            yield from FakeShop._walk(c)
+
+    @staticmethod
+    def _shift(n: N, dy: int) -> None:
+        for m in FakeShop._walk(n):
+            l, t, r, b = m.b
+            m.b = (l, t + dy, r, b + dy)
 
     def _card(self, it: FakeItem, x: int, top: int, url: str) -> N:
         fp = FakeProduct(it.title, f"{it.price:,}".replace(",", ".") if self.mp == "shopee" else _rp(it.price),
@@ -302,7 +439,18 @@ class FakeShop:
         self.stack.append(screen)
 
     def _open_reviews(self) -> None:
-        self._push({"kind": "reviews", "url": self.cur["url"], "star": None, "offset": 0})
+        self._push({"kind": "reviews", "url": self.cur["url"], "star": None, "stars": None, "offset": 0,
+                    "popup": False, "picked": set()})
+
+    def _open_star_popup(self) -> None:
+        self.cur["popup"] = True
+        self.cur["picked"] = set()
+
+    def _pick_star(self, n: int) -> None:
+        self.cur["picked"] = {n}            # satu bintang per kali: baris lain menggantikan pilihan sebelumnya
+
+    def _apply_stars(self, stars) -> None:
+        self.cur.update(stars=stars, popup=False, offset=0)
 
     def _star(self, n) -> None:
         self.cur["star"] = n
@@ -358,7 +506,9 @@ class FakeShop:
         pass  # layar simulator ini selalu menyala
 
     def back(self) -> None:
-        if self.stack and self.stack[-1].get("sheet"):
+        if self.stack and self.stack[-1].get("popup"):
+            self.stack[-1]["popup"] = False
+        elif self.stack and self.stack[-1].get("sheet"):
             self.stack[-1]["sheet"] = False
         elif len(self.stack) > 1:
             self.stack.pop()
@@ -366,6 +516,12 @@ class FakeShop:
     def swipe(self, x1, y1, x2, y2, duration_ms=400) -> None:
         self.swipes.append((x1, y1, x2, y2, duration_ms))
         if self.stack and not self.cur.get("sheet"):
+            self.cur["offset"] = max(0, self.cur.get("offset", 0) + (y1 - y2))
+
+    def drag(self, x1, y1, x2, y2, hold_ms=400) -> None:
+        """Seret-tahan seperti AdbDevice.drag: isi daftar bergeser tepat (y1 - y2) px, tanpa meluncur."""
+        self.drags.append((x1, y1, x2, y2, hold_ms))
+        if self.stack and not self.cur.get("sheet") and not self.cur.get("popup"):
             self.cur["offset"] = max(0, self.cur.get("offset", 0) + (y1 - y2))
 
     def tap(self, x: int, y: int) -> None:

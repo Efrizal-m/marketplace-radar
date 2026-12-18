@@ -179,6 +179,16 @@ class Pacer:
         dur = self.rng.randint(*self.cfg.swipe_duration_ms)
         return x, y1, x2, y2, dur
 
+    def drag_gesture(self, area: Bounds, distance: int, kick: int = 48) -> tuple[int, int, int, int, int]:
+        """Seretan (x1, y1, x2, y2, tahan_ms) yang menggeser isi `area` ke atas sejauh `distance` px, atau
+        sejauh yang muat di dalam area. Titik sentuh awal (y1 + kick) tetap di dalam area, tidak pernah di
+        bilah tombol Beli/Keranjang di bawah daftar; x di sisi kanan-tengah, jauh dari tepi layar (gestur
+        kembali) dan dari foto/video yang biasanya di kiri."""
+        x = int(area.left + area.width * self.rng.uniform(0.55, 0.85))
+        y1 = area.bottom - kick - self.rng.randint(24, 60)
+        y2 = max(area.top + 16, y1 - max(0, int(distance)))
+        return x, y1, x + self.rng.randint(-8, 8), y2, self.rng.randint(300, 500)
+
 
 class Notifier:
     """Kirim peringatan ke Telegram bila token & chat id ada di environment; selain itu hanya log."""

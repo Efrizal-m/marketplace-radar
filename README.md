@@ -35,7 +35,7 @@ Pengendali (laptop / VPS)
 
 ## 1. Status prototype: apa yang sudah teruji dan apa yang harus kamu cek
 
-**Sudah teruji otomatis (139 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
+**Sudah teruji otomatis (147 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
 
 - Navigasi: buka link toko → tab *Produk* → urutan *Terbaru* (Tokopedia/Blibli lewat *Urutkan* → *Terbaru* → *Terapkan*).
   Halaman yang lambat termuat ditunggu (layar dibaca ulang sampai tombol/kartu muncul, maks. 30 detik) tanpa
@@ -358,6 +358,8 @@ Jangan membuka port 8080/5555 di firewall VPS (`sudo ufw deny 5555; sudo ufw den
 | `could not get idle state` (log) | layar tidak pernah diam (video Live, hitung mundur): pakai uiautomator2 (4.1) |
 | `... tesseract (OCR) belum terpasang` | layar Tokopedia tanpa teks aksesibilitas: pasang `tesseract-ocr` + `tesseract-ocr-ind` (4.2) |
 | `Tidak menemukan '^Terbaru$'` | teks tombol berbeda: `capture` lalu sesuaikan `nav_steps` |
+| `Tidak menemukan '^Penilaian Produk$'` (model 1) | judul bagian ulasan berubah: lihat `run<id>_toreviews*.xml`, sesuaikan `[marketplaces.shopee.ui] review_open` |
+| kejadian `star_filter_missing` (model 1) | popup bintang berubah: lihat `run<id>_star<n>_open.xml`, sesuaikan `star_select`; ulasan tetap dibaca tanpa filter |
 | `tidak ada kartu produk terbaca` | struktur kartu berbeda: `capture` + `parse-xml`, sesuaikan `card_rules` |
 | `Masih masa jeda setelah 'captcha'` | buka HP, cek aplikasi normal kembali, lalu `collect --force` |
 | `foreign_app` | link toko terbuka di browser/aplikasi lain: ganti bentuk URL toko |
@@ -449,7 +451,7 @@ efek samping, pelayanan, harga), lalu membuat **peta keluhan per kategori produk
 
 ```toml
 [jobs.reviews]
-daily_page_cap = 50
+daily_page_cap = 60      # ±12 halaman per produk (Shopee, pages_per_star = 2) -> ±5 produk per hari
 stars = [1, 2, 3]
 pages_per_star = 2
 rescan_days = 7          # produk yang sudah dibaca 7 hari terakhir dilewati
@@ -458,7 +460,7 @@ classifier = "rules"     # atau "claude"
 [[jobs.reviews.targets]]
 marketplace = "shopee"
 name = "Serum pesaing A"
-url = "https://shopee.co.id/...-i.111.222"   # link produk
+url = "https://shopee.co.id/product/111/222"   # link produk (shopid/itemid)
 category = "skincare"
 ```
 - Jalankan: `python -m radar reviews collect` lalu `python -m radar reviews report`.
@@ -474,6 +476,31 @@ category = "skincare"
   (Di VPS bisa juga lewat `ANTHROPIC_API_KEY` di `/etc/marketplace-radar.env`. Jangan menulis key di `config.toml`.)
   Bila Claude gagal atau tidak tersedia, ulasan otomatis diklasifikasi dengan aturan offline.
 - Jadwal bawaan: tiap hari 10:30 WIB dengan jatah kecil, jadi daftar produk terbaca bergilir dalam seminggu.
+- **Uji HP asli Shopee (18 Des 2026, satu produk tas sebagai contoh)**: ±3 menit dan ±12 halaman per produk,
+  2 ulasan per bintang dengan `pages_per_star = 2` (kartu berisi video setinggi hampir satu layar). Tambah
+  `pages_per_star` untuk lebih banyak ulasan (+1 ≈ +3 halaman per produk) dan naikkan `daily_page_cap`.
+  - Shopee 3.87 tidak punya tombol "Lihat Semua" ulasan: judul bagian **"Penilaian Produk"** yang diketuk. Gulir untuk
+    mencarinya memakai seret-tahan (lihat di bawah); swipe biasa meluncur melewati judul itu.
+  - Filter bintang berupa popup (**Bintang** → baris bintang → **OK**), **satu bintang per kali**: tombolnya lalu
+    bertuliskan "1 Bintang (59)". Filter dianggap terpasang bila tulisan itu berubah; bila tidak, daftar dibaca tanpa
+    filter dan hanya ulasan yang ikon bintangnya ≤ 3 disimpan (kejadian `star_filter_missing` di laporan).
+  - Satu ulasan = satu kartu `rating_card`. Bintang dibaca dari ikon `icon_star1..5`. Nama pengguna (`author_username`,
+    huruf kecil seperti nama akun, lolos dari deteksi nama biasa) dibuang lewat resource-id. Balasan penjual dibuang.
+    Ulasan dengan **"Update Penilaian"** tetap satu baris: `teks asli | Update: teks tambahan`. Isian seperti
+    "Desain: Kecewa" atau "Kapasitas: ke besaran" ikut dibaca (sering berisi keluhannya).
+  - **Gulir per kartu dengan seret-tahan** (`input motionevent`, Android 11+): swipe biasa meluncur ±20% lebih jauh
+    dari usapannya sehingga bagian atas kartu berikutnya (ikon bintang, varian, awal teks) terpotong. Seret-tahan
+    menggeser tepat sejauh yang dihitung, jadi kartu yang belum utuh dibawa ke atas daftar dan terbaca lengkap.
+    Kartu yang lebih tinggi dari daftar dibaca dua bagian lalu disambung. Android < 11: kembali ke swipe biasa.
+  - Ulasan tahun berjalan tertulis tanpa tahun ("06 Mar"); disimpan dengan tahunnya ("06 Mar 2026") agar tetap satu
+    baris ketika aplikasi mulai menulis tahunnya.
+  - Link produk: di aplikasi **Bagikan → Salin Link** memberi link pendek `id.shp.ee/...`; buka di browser lalu salin
+    alamat akhirnya `https://shopee.co.id/product/<shopid>/<itemid>` (bentuk ini yang sudah teruji).
+  - Aturan offline ditambah dari ulasan asli ("kecil banget", "ke besaran", "tidak sesuai yg dipesan"), tetapi keluhan
+    berbahasa bebas masih bisa jatuh ke "lainnya" (mis. "bahannya kayak kanvas gak yakin waterproof"): pakai
+    `classifier = "claude"` bila cakupannya kurang.
+  - **Belum diuji di HP**: ulasan Tokopedia (layarnya tanpa teks aksesibilitas, perlu OCR) dan Blibli (produk contoh
+    hanya menampilkan ulasan seller).
 
 ### 11.3 Model 2 — Share of Shelf & Ad Tracking (`radar shelf`)
 

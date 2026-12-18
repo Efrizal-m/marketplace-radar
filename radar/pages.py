@@ -85,6 +85,9 @@ class ReviewItem:
     date: Optional[str] = None
     rating: Optional[int] = None
     bounds: Bounds = field(default_factory=lambda: Bounds(0, 0, 0, 0))
+    area: Optional[Bounds] = None       # batas daftar (node scrollable) tempat ulasan ini tampil
+    cut: str = ""                       # kartu terpotong batas daftar: "top", "bottom", "both"; "" = utuh
+    parts: list[str] = field(default_factory=list, repr=False)  # potongan teks (untuk menyambung kartu tinggi)
 
 
 _MASKED_NAME = re.compile(r"^\S{0,3}\*{2,}\S{0,3}$")
@@ -103,39 +106,83 @@ def looks_like_name(label: str) -> bool:
     return all(w[0].isupper() or w.endswith(".") and len(w) <= 3 for w in words if w)
 
 
-def parse_reviews(root: UiNode, ui: dict[str, Any], default_rating: Optional[int] = None) -> list[ReviewItem]:
-    """Satu ulasan = blok terbesar yang memuat tepat satu tanggal. Nama pengulas TIDAK diambil."""
+def parse_reviews(root: UiNode, ui: dict[str, Any], default_rating: Optional[int] = None,
+                  partial: bool = False) -> list[ReviewItem]:
+    """Satu ulasan = blok terbesar yang memuat tepat satu tanggal; atau, bila `review_card_id` diisi, satu kartu
+    utuh (Shopee: rating_card). Kartu bisa memuat ulasan asli + "Update Penilaian" bertanggal kedua: teksnya
+    digabung ("... | Update: ..."), tanggalnya tanggal pertama. Kartu yang hanya terpotong di bawah daftar
+    dilewati (dibaca utuh setelah digulir ke atas, lihat next_review_scroll); `partial=True` ikut
+    mengembalikannya (tanpa syarat tanggal, `cut` terisi) untuk menyambung kartu yang lebih tinggi dari daftar.
+    Nama pengulas dan balasan penjual TIDAK diambil."""
     date_rx = _rx(ui["review_date"])
     var_rx = _rx(ui["review_variant"])
     rate_rx = _rx(ui["review_rating"])
     ignore = ui.get("review_ignore") or []
+    update = ui.get("review_update") or []
+    # Shopee 3.87: rating berupa ikon (resource-id "icon_star1".."icon_star5"); nama pengguna huruf kecil
+    # ("pembelisetia") lolos dari looks_like_name, jadi dibuang lewat resource-id (author_username)
+    rate_id_rx = _rx(ui["review_rating_id"]) if ui.get("review_rating_id") else None
+    ignore_ids = tuple(ui.get("review_ignore_ids") or ())
+    card_rx = _rx(ui["review_card_id"]) if ui.get("review_card_id") else None
+
+    def ignored_id(n: UiNode) -> bool:
+        return bool(ignore_ids and n.resource_id and n.resource_id.endswith(ignore_ids))
 
     def dates_in(node: UiNode) -> int:
         return sum(1 for n in node.walk() if n.label and date_rx.search(n.label))
 
+    blocks: list[tuple[UiNode, Optional[UiNode], str]] = []     # (blok ulasan, node tanggalnya, terpotong)
+    if card_rx is not None:
+        for c in root.walk():
+            if not (c.resource_id and card_rx.search(c.resource_id)):
+                continue
+            dates = [n for n in c.texts() if date_rx.search(n.label)]
+            area = _scroll_area(c)
+            top_cut = area is not None and c.bounds.top <= area.top + 2
+            bottom_cut = area is not None and c.bounds.bottom >= area.bottom - 2
+            cut = "both" if top_cut and bottom_cut else "top" if top_cut else "bottom" if bottom_cut else ""
+            if not partial and (not dates or cut == "bottom"):
+                continue
+            blocks.append((c, dates[0] if dates else None, cut))
+    else:
+        seen: set[int] = set()
+        for d in [n for n in root.texts() if date_rx.search(n.label)]:
+            block = d
+            for anc in d.ancestors():
+                if anc is root or anc.cls == "hierarchy" or anc.scrollable or dates_in(anc) != 1:
+                    break
+                block = anc
+            if id(block) not in seen:
+                seen.add(id(block))
+                blocks.append((block, d, ""))
+
     items: list[ReviewItem] = []
-    seen: set[int] = set()
-    for d in [n for n in root.texts() if date_rx.search(n.label)]:
-        block = d
-        for anc in d.ancestors():
-            if anc is root or anc.cls == "hierarchy" or anc.scrollable or dates_in(anc) != 1:
-                break
-            block = anc
-        if id(block) in seen:
-            continue
-        seen.add(id(block))
+    for block, d, cut in blocks:
         variant = None
         rating = None
         parts: list[str] = []
         for n in block.walk():
+            if rating is None and rate_id_rx is not None and n.resource_id:
+                m = rate_id_rx.search(n.resource_id)
+                if m:
+                    rating = int(m.group(1))
             for lab in {n.text.strip(), n.content_desc.strip()} - {""}:
                 if rating is None:
                     m = rate_rx.search(lab)
                     if m and len(lab) <= 30:
                         rating = int(m.group(1) or m.group(2))
                         continue
+        in_reply = False
         for n in block.texts():
             lab = n.label
+            if ignored_id(n):
+                continue
+            if _any(update, lab):
+                in_reply = False            # ulasan tambahan dari pembeli yang sama: ikut dibaca
+                parts.append("| Update:")
+                continue
+            if in_reply:
+                continue
             if date_rx.search(lab) and len(lab) <= 40:
                 continue
             m = var_rx.match(lab)
@@ -145,17 +192,81 @@ def parse_reviews(root: UiNode, ui: dict[str, Any], default_rating: Optional[int
             if rate_rx.search(lab) and len(lab) <= 30:
                 continue
             if re.match(r"(?i)^(respon|balasan|tanggapan) penjual", lab):
-                break   # balasan penjual & sesudahnya bukan isi ulasan
+                in_reply = True             # balasan penjual & sesudahnya bukan isi ulasan (kecuali Update)
+                continue
             if _any(ignore, lab) or looks_like_name(lab) or not re.search(r"[A-Za-z]", lab):
                 continue
-            parts.append(lab)
+            parts.append(" ".join(lab.split()))     # baris baru di dalam ulasan jadi spasi
+        if parts and parts[-1] == "| Update:":
+            parts.pop()
         text = " ".join(parts).strip()
         if not text:
             continue
-        items.append(ReviewItem(text=text, variant=variant, date=d.label,
-                                rating=rating or default_rating, bounds=block.bounds))
+        items.append(ReviewItem(text=text, variant=variant, date=d.label if d is not None else None,
+                                rating=rating or default_rating, bounds=block.bounds, area=_scroll_area(block),
+                                cut=cut, parts=parts))
     items.sort(key=lambda r: r.bounds.top)
     return items
+
+
+def merge_review_parts(head: ReviewItem, tail: ReviewItem) -> ReviewItem:
+    """Sambung kartu yang lebih tinggi dari daftar: bagian atas (bintang, varian, awal teks) dari layar sebelumnya
+    + bagian bawah (tanggal, Update) dari layar ini. Node teks yang terlihat di kedua layar melaporkan teks
+    utuh yang sama, jadi tumpang-tindihnya tersaring persis."""
+    parts = head.parts + [p for p in tail.parts if p not in head.parts]
+    while parts and parts[-1] == "| Update:":
+        parts.pop()
+    return ReviewItem(text=" ".join(parts), variant=head.variant or tail.variant, date=head.date or tail.date,
+                      rating=head.rating or tail.rating, bounds=tail.bounds, area=tail.area, cut=tail.cut,
+                      parts=parts)
+
+
+def _scroll_area(node: UiNode) -> Optional[Bounds]:
+    for anc in node.ancestors():
+        if anc.scrollable:
+            return anc.bounds
+    return None
+
+
+def _largest_scrollable(root: UiNode) -> Optional[Bounds]:
+    best: Optional[Bounds] = None
+    for n in root.walk():
+        if n.scrollable and (best is None or n.bounds.width * n.bounds.height > best.width * best.height):
+            best = n.bounds
+    return best
+
+
+def next_review_scroll(root: UiNode, items: list[ReviewItem], ui: dict[str, Any],
+                       margin: int = 24) -> tuple[Optional[int], Optional[Bounds]]:
+    """Jarak geser (px) supaya ulasan berikutnya tampil UTUH mulai dari atas daftar, plus batas daftarnya.
+
+    Gulir biasa (~56% layar + meluncur) memotong bagian atas kartu berikutnya: ikon bintang, varian, dan
+    awal teks hilang, padahal tanggalnya (jangkar parse_reviews) masih terlihat. Maka:
+    - dengan `review_card_id` (Shopee: rating_card): kartu pertama yang terpotong di bawah daftar dibawa ke
+      atas; bila semua kartu utuh, geser melewati kartu terakhir;
+    - tanpa itu: ulasan terakhir yang terbaca digeser keluar layar.
+    Jarak None = tidak ada patokan (kartu yang belum utuh sudah di atas daftar = lebih tinggi dari daftar, atau
+    belum ada ulasan terbaca): pemanggil memakai jarak bawaan. Sisa `margin` px kartu sebelumnya tetap
+    terlihat; teksnya sama persis sehingga tersaring oleh deduplikasi teks."""
+    card_rx = _rx(ui["review_card_id"]) if ui.get("review_card_id") else None
+    min_step = 3 * margin
+    if card_rx is not None:
+        cards = [n for n in root.walk() if n.resource_id and card_rx.search(n.resource_id)]
+        area = (_scroll_area(cards[0]) if cards else None) or _largest_scrollable(root)
+        if cards and area is not None:
+            for c in cards:
+                if c.bounds.bottom >= area.bottom - 2:              # terpotong di bawah: belum utuh
+                    d = c.bounds.top - area.top - margin
+                    return (d if d >= min_step else None), area
+            d = cards[-1].bounds.bottom - area.top - margin
+            return (d if d >= min_step else None), area
+        return None, area
+    area = next((r.area for r in items if r.area is not None), None) or _largest_scrollable(root)
+    if items and area is not None:
+        d = max(r.bounds.bottom for r in items) - area.top - margin
+        if d >= min_step:
+            return d, area
+    return None, area
 
 
 def is_review_end(root: UiNode, ui: dict[str, Any]) -> bool:
