@@ -79,6 +79,16 @@ telegram_chat_env = "RADAR_TG_CHAT"
 #   { pattern = "^(Terapkan|Tampilkan)$", optional = true },
 # ]
 
+# [marketplaces.blibli]          # default plugin (aplikasi Des 2026), README 4.1
+# nav_steps = [
+#   { pattern = "^Oke,? mengerti$", optional = true },                         # panduan halaman seller (sekali)
+#   { pattern = "^Produk$", optional = true },
+#   { pattern = "^(Urutkan|Urutan)$", rid = "layout_sort_chip$", optional = true },  # ikon tanpa teks
+#   { pattern = "^Terbaru$" },
+# ]
+# list_anchor = "^Semua produk$"  # daftar produk di bawah flash sale: gulir dulu sampai kartu terlihat
+# list_scrolls = 3
+
 # --- Toko benchmark (30–50 toko). Isi link toko yang biasa kamu buka di browser.
 [[stores]]
 marketplace = "shopee"

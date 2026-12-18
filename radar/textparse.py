@@ -77,13 +77,14 @@ def parse_sold(text: str) -> Optional[SoldCount]:
 # ---------------------------------------------------------------- rating & ulasan
 RATING_RE = re.compile(r"(?:^|[\s★⭐|•(])([0-5][.,]\d)(?=$|[\s|•)/])")
 RATING_FULL_RE = re.compile(r"^\s*★?\s*([0-5](?:[.,]\d)?)\s*$")
+RATING_SEP_RE = re.compile(r"^\s*★?\s*([0-5](?:[.,]\d)?)\s*[·•]\s")     # Blibli "5 · Terjual 10"
 REVIEWS_RE = re.compile(r"(?:\((\d+(?:[.,]\d+)?)\s*(rb|jt)?\+?\)|(\d+(?:[.,]\d+)?)\s*(rb|jt)?\+?\s*ulasan)", re.I)
 
 
 def parse_rating(text: str) -> Optional[float]:
     if not text:
         return None
-    m = RATING_FULL_RE.match(text) or RATING_RE.search(text)
+    m = RATING_FULL_RE.match(text) or RATING_SEP_RE.match(text) or RATING_RE.search(text)
     if not m:
         return None
     val = float(m.group(1).replace(",", "."))

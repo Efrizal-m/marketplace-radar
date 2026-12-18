@@ -36,20 +36,24 @@ class Collector(BaseSession):
         obs: Observation = super().observe(store, label, expect_cards, screenshot, screen=screen)
         return obs.root, obs.cards, obs.shot
 
+    def _list_visible(self, root, cards) -> bool:
+        """Daftar produk sudah tampil: ada kartu, atau penanda daftar (Blibli: "Semua produk") terlihat."""
+        return bool(cards) or bool(self.plugin.list_anchor and find_by_text(root, self.plugin.list_anchor))
+
     def navigate_to_newest(self, store: Store) -> None:
         steps = self.plugin.nav_steps
         root = None                      # None = layar berubah sejak bacaan terakhir (atau belum dibaca)
         for i, step in enumerate(steps):
             if root is None:
                 rest = steps[i:]
-                # Tunggu sampai salah satu tombol yang tersisa muncul. Kartu produk saja baru dianggap "siap" bila
+                # Tunggu sampai salah satu tombol yang tersisa muncul. Daftar produk saja baru dianggap "siap" bila
                 # tidak ada langkah wajib lagi: tab Toko Shopee juga berisi kartu, padahal tab Produk belum diketuk.
                 need_button = any(not s.optional for s in rest)
                 screen = self.wait_ready(lambda r, cards, rest=rest, need_button=need_button:
-                                         any(find_by_text(r, s.pattern) for s in rest)
-                                         or (bool(cards) and not need_button))
+                                         any(self.find_step(r, s) for s in rest)
+                                         or (not need_button and self._list_visible(r, cards)))
                 root, _, _ = self.observe(store, f"nav{i}", screen=screen)
-            if self.tap_text(root, step.pattern):
+            if self.tap_step(root, step):
                 root = None              # layar berpindah: langkah berikutnya membaca ulang
             elif not step.optional:
                 raise NavigationError(f"Tidak menemukan '{step.pattern}' ({step.note}). "
@@ -69,8 +73,7 @@ class Collector(BaseSession):
         quota_hit: Optional[QuotaReached] = None
         for page in range(1, self.max_pages + 1):
             try:
-                # daftar Terbaru dimuat ulang setelah tap: tunggu kartunya (layar berikutnya sudah termuat saat scroll)
-                screen = self.wait_ready(lambda r, cards: bool(cards)) if page == 1 else None
+                screen = self._first_list_screen() if page == 1 else None
                 root, cards, shot = self.observe(store, f"p{page}", expect_cards=True, screen=screen)
             except QuotaReached as e:
                 quota_hit = e      # simpan yang sudah terbaca, lalu hentikan run
@@ -103,6 +106,19 @@ class Collector(BaseSession):
         return res
 
     process = collect_store
+
+    def _first_list_screen(self):
+        """Halaman 1: daftar Terbaru dimuat ulang setelah tap, jadi tunggu kartunya. Bila daftar baru dimulai di
+        bawah layar (Blibli: flash sale & kategori di atasnya), gulir sampai kartu terlihat."""
+        screen = self.wait_ready(self._list_visible)
+        for _ in range(self.plugin.list_scrolls):
+            if screen is None or screen.root is None or self.extractor.extract(screen.root):
+                break
+            self.scroll()
+            # Daftarnya sudah termuat; yang perlu ditunggu hanya geseran. Geseran pertama kadang tertelan (Blibli
+            # baru menutup lembar urutan), jadi cek sebentar lalu gulir lagi, jangan menunggu 30 detik penuh.
+            screen = self.wait_ready(lambda r, cards: bool(cards), timeout_s=min(8.0, self.cfg.pacing.load_timeout_s))
+        return screen
 
     def order_targets(self, stores: list[Store]) -> list[Store]:
         """Toko yang paling lama tidak diambil didahulukan (supaya kuota habis tetap adil)."""

@@ -67,3 +67,11 @@ def test_normalize_title():
     assert tp.normalize_title("🔥 Rak Bumbu  Putar 360°!!") == "rak bumbu putar 360"
     assert tp.normalize_title("Rak Bumbu Dapur Putar 360 Derajat Serba...") == "rak bumbu dapur putar 360 derajat serba"
     assert tp.is_truncated("Rak Bumbu...") and not tp.is_truncated("Rak Bumbu")
+
+
+def test_rating_with_dot_separator():
+    # Blibli: "5 · Terjual 10" (rating bulat di depan pemisah titik tengah)
+    assert tp.parse_rating("5 · Terjual 10") == 5.0
+    assert tp.parse_rating("4,8 · Terjual 64") == 4.8
+    assert tp.parse_sold("5 · Terjual 10").value == 10
+    assert tp.parse_rating("Terjual 2") is None and tp.parse_rating("12 · Terjual 3") is None

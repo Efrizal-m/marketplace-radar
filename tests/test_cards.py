@@ -113,3 +113,37 @@ def test_shopee_badge_prefix_strips_only_placeholder_zeros():
     assert ex.clean_title("007 Parfum Agen Rahasia") == "007 Parfum Agen Rahasia"
     assert ex.clean_title("0.5mm Pulpen Gel Hitam") == "0.5mm Pulpen Gel Hitam"
     assert ex.clean_title("100 Pcs Plastik Klip") == "100 Pcs Plastik Klip"
+
+
+BLIBLI_CARD_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node text="" class="androidx.recyclerview.widget.StaggeredGridLayoutManager" package="blibli.mobile.commerce" bounds="[0,312][720,1530]">
+ <node text="" class="android.view.ViewGroup" clickable="true" resource-id="blibli.mobile.commerce:id/cl_parent" package="blibli.mobile.commerce" bounds="[28,476][692,742]">
+  <node text="" class="android.widget.ImageView" resource-id="blibli.mobile.commerce:id/siv_product" package="blibli.mobile.commerce" bounds="[28,476][294,742]" />
+  <node text="Baru" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tvLabel" package="blibli.mobile.commerce" bounds="[44,488][92,516]" />
+  <node text="Ponsel Pintar Seri A07 [4/128GB]" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_product_name" package="blibli.mobile.commerce" bounds="[308,476][685,507]" />
+  <node text="Rp2.989.080" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_final_price" package="blibli.mobile.commerce" bounds="[308,514][486,549]" />
+  <node text="3.299.000" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_strike_through_price" package="blibli.mobile.commerce" bounds="[486,519][585,545]" />
+  <node text="9%" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tvLabel" package="blibli.mobile.commerce" bounds="[596,518][631,546]" />
+  <node text="mulai Rp135 rb/bln" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_price_additional_info" package="blibli.mobile.commerce" bounds="[308,549][479,575]" />
+  <node text="07:58:36" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_promo_label_1" package="blibli.mobile.commerce" bounds="[308,582][416,607]" />
+  <node text="Cicilan 0%" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_promo_label_2" package="blibli.mobile.commerce" bounds="[423,582][523,608]" />
+  <node text="1–3 hari" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_product_special_attribute" package="blibli.mobile.commerce" bounds="[308,614][629,638]" />
+  <node text="5 · Terjual 10" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_rating" package="blibli.mobile.commerce" bounds="[308,645][458,673]" />
+ </node>
+ <node text="" class="android.view.ViewGroup" clickable="true" resource-id="blibli.mobile.commerce:id/cl_parent" package="blibli.mobile.commerce" bounds="[28,770][692,1036]">
+  <node text="Tablet Seri Baru WiFi [8/256] Layar Lebar" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_product_name" package="blibli.mobile.commerce" bounds="[308,770][685,832]" />
+  <node text="Rp4.691.080" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_final_price" package="blibli.mobile.commerce" bounds="[308,840][486,875]" />
+  <node text="4,8 · Terjual 64" class="android.widget.TextView" resource-id="blibli.mobile.commerce:id/tv_rating" package="blibli.mobile.commerce" bounds="[308,971][476,999]" />
+ </node>
+</node></hierarchy>"""
+
+
+def test_blibli_real_card_layout():
+    # Kartu daftar Blibli (aplikasi Des 2026): harga coret tanpa "Rp", cicilan "mulai Rp.. rb/bln" bukan judul,
+    # rating "5 · Terjual 10" = rating 5 dan terjual 10, lencana "Baru"
+    cards = _cards("blibli", BLIBLI_CARD_XML)
+    assert [c.title for c in cards] == ["Ponsel Pintar Seri A07 [4/128GB]", "Tablet Seri Baru WiFi [8/256] Layar Lebar"]
+    a, b = cards
+    assert (a.price, a.original_price, a.sold.value, a.rating) == (2989080, 3299000, 10, 5.0)
+    assert "Baru" in a.badges and a.bounds.as_str() == "[28,476][692,742]"
+    assert (b.price, b.original_price, b.sold.value, b.rating) == (4691080, None, 64, 4.8)

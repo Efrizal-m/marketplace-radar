@@ -74,3 +74,86 @@ def test_all_marketplaces_share_one_database(tmp_path):
     assert counts == {"shopee": 9, "tokopedia": 8, "blibli": 6}
     # kuota harian dihitung per HP, gabungan semua marketplace
     assert col.pages_used_today() == sum(r[6] for r in db.recent_runs(10))
+
+
+INACTIVE_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node text="" class="android.widget.FrameLayout" package="blibli.mobile.commerce" bounds="[0,0][720,1600]">
+<node text="Seller sedang tidak aktif" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[161,690][559,730]" />
+<node text="Tidak ada produk yang dijual seller ini sekarang. Belanja dari seller lainnya dulu, ya." class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[0,758][720,828]" />
+<node text="Oke siap" class="android.widget.Button" clickable="true" package="blibli.mobile.commerce" bounds="[264,870][457,962]" />
+</node></hierarchy>"""
+
+
+def test_blibli_inactive_seller_is_skipped_at_once(tmp_path):
+    # layar asli aplikasi Blibli (Des 2026) untuk merchant yang nonaktif
+    class Inactive(FakeDevice):
+        def dump_ui(self):
+            self.dumps += 1
+            return INACTIVE_XML
+
+    dev = Inactive("blibli", {BLIBLI_URL: ("Elektronik Rumah", blibli_products())})
+    col, db = make_collector(make_cfg(tmp_path), dev, "blibli", Clock())
+    res = col.run([store("blibli", "elr", BLIBLI_URL)])
+    assert res.status == "ok" and res.stores[0].status == "skipped"
+    assert res.stores[0].detail.startswith("not_found")
+    # tidak menunggu tombol urutan 30 detik dan tidak mengetuk "Oke siap"
+    assert dev.dumps == 1 and dev.taps == []
+
+
+# Layar pertama merchant Blibli setelah urutan dipilih (aplikasi Des 2026): flash sale (harga + "Beli sekarang"),
+# filter, dan judul "Semua produk"; kartu produknya baru terlihat setelah digulir.
+BANNER_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node text="" class="android.widget.FrameLayout" package="blibli.mobile.commerce" bounds="[0,0][1080,2400]">
+<node text="Produk" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[230,915][350,960]" />
+<node text="" class="android.view.ViewGroup" package="blibli.mobile.commerce" bounds="[42,1100][1038,1630]">
+ <node text="Berakhir dalam" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[480,1135][770,1180]" />
+ <node text="" class="android.view.ViewGroup" package="blibli.mobile.commerce" bounds="[84,1215][320,1590]">
+  <node text="Rp7.270.383" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[105,1460][300,1500]" />
+  <node text="Beli sekarang" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[105,1510][260,1545]" />
+ </node>
+</node>
+<node text="" class="android.view.ViewGroup" clickable="true" resource-id="blibli.mobile.commerce:id/layout_sort_chip" package="blibli.mobile.commerce" bounds="[837,1686][927,1776]" />
+<node text="Semua produk" class="android.widget.TextView" clickable="true" package="blibli.mobile.commerce" bounds="[42,1914][316,1966]" />
+</node></hierarchy>"""
+
+
+def test_blibli_list_below_banner_is_scrolled_into_view(tmp_path):
+    class BannerFirst(FakeDevice):
+        revealed = False
+
+        def dump_ui(self):
+            xml = super().dump_ui()
+            if self.screen == "newest" and not self.revealed:
+                return BANNER_XML
+            return xml
+
+        def swipe(self, x1, y1, x2, y2, duration_ms=400):
+            if self.screen == "newest" and not self.revealed:
+                self.revealed = True             # geseran pertama hanya memunculkan daftar produk
+                self.swipes.append((x1, y1, x2, y2, duration_ms))
+                return
+            super().swipe(x1, y1, x2, y2, duration_ms)
+
+    cfg = make_cfg(tmp_path)
+    dev = BannerFirst("blibli", {BLIBLI_URL: ("Elektronik Rumah", blibli_products())})
+    col, db = make_collector(cfg, dev, "blibli", Clock())
+    res = col.run([store("blibli", "elr", BLIBLI_URL)])
+    assert res.status == "ok" and res.stores[0].status == "ok", res
+    titles = [r[0] for r in db.query("SELECT p.title FROM snapshots s JOIN products p ON p.id = s.product_id "
+                                     "ORDER BY s.rank")]
+    assert titles[:2] == [p.title for p in blibli_products()][:2]
+    # flash sale ("Beli sekarang") dan "Berakhir dalam" bukan produk; layar banner tidak dihitung sebagai halaman 1
+    assert not any(t in ("Beli sekarang", "Berakhir dalam") for t in titles)
+    assert dev.swipes and not any("Beli" in t[2] for t in dev.taps)
+
+
+def test_nav_step_by_resource_id_for_icon_button(tmp_path):
+    from radar.marketplaces import NavStep, get_plugin
+    from radar.uixml import parse_dump
+    col, _ = make_collector(make_cfg(tmp_path), FakeDevice("blibli", {}), "blibli", Clock())
+    root = parse_dump(BANNER_XML)
+    sort_step = next(s for s in get_plugin("blibli").nav_steps if s.rid)
+    node = col.find_step(root, sort_step)                  # ikon tanpa teks, ditemukan lewat resource-id
+    assert node is not None and node.resource_id.endswith("layout_sort_chip")
+    assert col.find_step(root, NavStep(r"^Terbaru$")) is None
+    assert col.find_step(root, NavStep("", optional=True)) is None   # langkah tanpa pola & rid tidak cocok apa pun

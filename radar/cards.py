@@ -42,6 +42,7 @@ class CardRules:
     # (mis. "4.8 Penilaian Toko" = rating TOKO di kartu Shopee, bukan rating produk)
     ignore_patterns: tuple[str, ...] = ()
     title_strip_patterns: tuple[str, ...] = ()     # regex yang dibuang dari judul (mis. sisa lencana "Star+")
+    strike_price_ids: tuple[str, ...] = ()         # resource-id harga coret yang ditulis tanpa "Rp" (Blibli)
     ad_patterns: tuple[str, ...] = (r"^(ad|ads|iklan)$",)
     min_card_height: int = 120
     viewport_top: int = 0                           # abaikan kartu di atas garis ini (header/tab)
@@ -155,6 +156,12 @@ class CardExtractor:
             card.price = min(prices)
             if len(prices) > 1 and max(prices) > card.price:
                 card.original_price = max(prices)
+        for n in texts:
+            if self.rules.strike_price_ids and any(n.resource_id.endswith(r) for r in self.rules.strike_price_ids):
+                m = tp.PRICE_NUM_ONLY_RE.match(n.label)
+                strike = tp.parse_price(n.label) or (int(m.group(1).replace(".", "")) if m else None)
+                if strike and card.price and strike > card.price:
+                    card.original_price = strike
         for n in texts:
             lab = n.label
             if n is titles[0] or n is title_node or lab == title_node.label:

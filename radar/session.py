@@ -388,11 +388,34 @@ class BaseSession:
                     return anc
         return node
 
+    def find_by_rid(self, root: UiNode, rid_pattern: str) -> Optional[UiNode]:
+        """Tombol ikon tanpa teks, dicari lewat resource-id (regex); naik ke leluhur yang bisa di-tap."""
+        rx = re.compile(rid_pattern)
+        for n in root.walk():
+            if not n.resource_id or not rx.search(n.resource_id) or is_forbidden_label(n.label):
+                continue
+            if n.clickable:
+                return n
+            for anc in n.ancestors():
+                if anc.clickable and anc.bounds.height < 400:
+                    return anc
+            return n
+        return None
+
+    def find_step(self, root: UiNode, step: NavStep) -> Optional[UiNode]:
+        """Node untuk satu langkah navigasi: lewat teks (pattern/near), atau resource-id (rid) bila teksnya tidak ada."""
+        node = None
+        if step.pattern:
+            node = self.find_near(root, step.pattern, step.near) if step.near else self.find_tappable(root, step.pattern)
+        if node is None and step.rid:
+            node = self.find_by_rid(root, step.rid)
+        return node
+
     def tap_step(self, root: UiNode, step: NavStep) -> bool:
-        node = self.find_near(root, step.pattern, step.near) if step.near else self.find_tappable(root, step.pattern)
+        node = self.find_step(root, step)
         if node is None:
             return False
-        self.tap_node(node, node.label or step.pattern)
+        self.tap_node(node, node.label or step.pattern or step.rid)
         return True
 
     def run_nav(self, target, steps: list[NavStep], label: str = "nav") -> Optional[Observation]:

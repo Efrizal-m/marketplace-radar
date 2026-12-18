@@ -20,6 +20,7 @@ class NavStep:
     note: str = ""
     near: str = ""               # regex judul bagian: pilih tombol yang paling dekat DI BAWAH judul ini
     scrolls: int = 0             # boleh scroll sekian kali untuk mencari tombolnya
+    rid: str = ""                # regex resource-id, untuk tombol ikon tanpa teks (mis. Blibli layout_sort_chip)
 
 
 @dataclass
@@ -44,6 +45,10 @@ class MarketplacePlugin:
     card_rules: CardRules = field(default_factory=CardRules)
     extra_patterns: dict[ScreenState, list[str]] = field(default_factory=dict)
     max_pages_per_store: int = 3
+    # Daftar produk yang baru terlihat setelah digulir (Blibli: di bawah flash sale & kategori). Bila teks
+    # list_anchor sudah tampil tetapi belum ada kartu, layar digulir sampai list_scrolls kali sebelum halaman 1.
+    list_anchor: str = ""
+    list_scrolls: int = 0
     end_of_list_patterns: tuple[str, ...] = (r"tidak ada produk lagi", r"sudah sampai (di )?(bawah|akhir)",
                                              r"semua produk sudah ditampilkan", r"^tidak ada produk")
     allowed_packages: tuple[str, ...] = ("com.google.android.webview",)
@@ -101,6 +106,10 @@ class MarketplacePlugin:
             p.package = overrides["package"]
         if "max_pages_per_store" in overrides:
             p.max_pages_per_store = int(overrides["max_pages_per_store"])
+        if "list_anchor" in overrides:
+            p.list_anchor = str(overrides["list_anchor"])
+        if "list_scrolls" in overrides:
+            p.list_scrolls = int(overrides["list_scrolls"])
         if "nav_steps" in overrides:
             p.nav_steps = [NavStep(**s) if isinstance(s, dict) else NavStep(str(s)) for s in overrides["nav_steps"]]
         if "end_of_list_patterns" in overrides:

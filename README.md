@@ -35,7 +35,7 @@ Pengendali (laptop / VPS)
 
 ## 1. Status prototype: apa yang sudah teruji dan apa yang harus kamu cek
 
-**Sudah teruji otomatis (130 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
+**Sudah teruji otomatis (135 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
 
 - Navigasi: buka link toko → tab *Produk* → urutan *Terbaru* (Tokopedia/Blibli lewat *Urutkan* → *Terbaru* → *Terapkan*).
   Halaman yang lambat termuat ditunggu (layar dibaca ulang sampai tombol/kartu muncul, maks. 30 detik) tanpa
@@ -156,6 +156,9 @@ category = "dapur"
    atau `title_resource_ids` bila aplikasi memakai resource-id tetap). Uji ulang tanpa HP:
    `python -m radar parse-xml captures/shopee_terbaru_xxx.xml -m shopee`
 4. Bila navigasi "tidak ada": lihat teks tombol sebenarnya di XML, ubah `nav_steps` di `[marketplaces.shopee]`.
+   Tombol ikon tanpa teks bisa dicari lewat resource-id: `{ pattern = "^Urutkan$", rid = "layout_sort_chip$" }`.
+   Bila daftar produk baru terlihat setelah digulir, isi `list_anchor` (teks yang tampil di atas daftar) dan
+   `list_scrolls` (maks. berapa kali digulir sebelum halaman 1), seperti di plugin Blibli.
    Lakukan `capture` juga di halaman awal toko dan setelah tap *Produk*.
 5. Uji satu toko sungguhan:
    ```bash
@@ -197,6 +200,13 @@ Hasil uji HP asli (Infinix SMART 10, Android 15, 18 Des 2026):
   diekspos ke aksesibilitas sama sekali** (node kosong; hanya `product cover image`, `add to cart button`), baik
   lewat `uiautomator dump` maupun uiautomator2, juga bila aksesibilitas aktif sebelum aplikasi dibuka. Karena itu
   Tokopedia dibaca dengan **OCR** (4.2): Produk → Terbaru → 3 layar, ±11 produk, ±80 detik dan ±7 mAh per toko.
+  Judul hasil OCR stabil antar-run (run kedua mengenali 10 dari 11 produk yang sama).
+- **Blibli (Des 2026)**: teks terbaca lewat uiautomator2. Kunjungan pertama ke halaman seller menampilkan panduan
+  "Oke, mengerti" (ditutup otomatis); tombol urutan berupa **ikon tanpa teks** (resource-id `layout_sort_chip`,
+  langkah navigasi dengan `rid`) yang membuka lembar Terlaris/Termurah/Termahal/Terpopuler/**Terbaru**/Terdekat;
+  daftar "Semua produk" ada di bawah flash sale dan kategori, jadi layar digulir dulu (`list_anchor`, `list_scrolls`).
+  ±80 detik dan ±5 mAh per toko; harga coret dibaca dari `tv_strike_through_price` (ditulis tanpa "Rp").
+  Seller nonaktif ("Seller sedang tidak aktif") langsung dilewati sebagai toko tidak ditemukan.
 
 ### 4.2 OCR untuk Tokopedia (`[marketplaces.tokopedia.ocr]`)
 Bila dump layar nyaris tanpa teks (`mode = "auto"`: < 3 node bertext dan < 5% dari semua node), radar mengambil
