@@ -136,7 +136,7 @@ class FakeU2Device:
         self.calls.append("stop")
 
 
-def _fake_u2(monkeypatch, connect_error=None):
+def _fake_u2(monkeypatch, connect_error=None, fail_first=None):
     calls: list = []
     dev = FakeU2Device(calls)
     mod = types.ModuleType("uiautomator2")
@@ -146,6 +146,8 @@ def _fake_u2(monkeypatch, connect_error=None):
         calls.append(("port", port))
         if connect_error:
             raise connect_error
+        if fail_first and len([c for c in calls if c[0] == "connect"]) == 1:
+            raise fail_first
         return dev
 
     mod.connect = connect
@@ -172,7 +174,7 @@ def test_uiautomator2_reader_started_once_and_stopped(tmp_path, monkeypatch):
     assert os.environ["ADBUTILS_ADB_PATH"] == adb        # adbutils memakai binary adb yang sama
     # server di port acak (bukan 9008 yang dikenal), APK di folder 0700 yang tidak bisa dibuka aplikasi lain
     port = [c[1] for c in calls if c[0] == "port"][0]
-    assert port != 9008 and 20000 <= port <= 60000
+    assert port != 9008 and 20000 <= port <= 32000      # di bawah port efemeral Android (32768–60999)
     assert os.environ["U2_APK_PATH"] == "/data/local/tmp/.radar/u2.apk"
     shell = [c for c in _adb_calls(log) if "mkdir -p /data/local/tmp/.radar" in c]
     assert shell and "chmod 700" in shell[0] and "pkill -f '[c]om.github.uiautomator2.Console'" in shell[0]
@@ -195,7 +197,17 @@ def test_auto_falls_back_to_uiautomator_dump(tmp_path, monkeypatch):
     _, calls = _fake_u2(monkeypatch, connect_error=RuntimeError("UiAutomationService already registered"))
     d = AdbDevice("100.64.0.5:5555", adb_path=adb, ui_backend="auto")
     assert "<hierarchy" in d.dump_ui() and "<hierarchy" in d.dump_ui()
-    assert len([c for c in calls if c[0] == "connect"]) == 1   # tidak dicoba ulang tiap baca
+    assert len([c for c in calls if c[0] == "connect"]) == 2   # dicoba ulang sekali saat mulai, tidak tiap baca
+
+
+def test_uiautomator2_retries_once_on_busy_port(tmp_path, monkeypatch):
+    """Port acak bentrok dengan koneksi aplikasi lain (EADDRINUSE di HP uji): coba sekali lagi di port lain."""
+    adb, _ = _setup(tmp_path, monkeypatch)
+    _, calls = _fake_u2(monkeypatch, fail_first=RuntimeError("bind failed: EADDRINUSE (Address already in use)"))
+    d = AdbDevice("100.64.0.5:5555", adb_path=adb, ui_backend="uiautomator2")
+    assert "dari u2" in d.dump_ui()
+    assert len([c for c in calls if c[0] == "connect"]) == 2 and calls.count("start") == 1
+    d.close()
 
 
 def test_uiautomator2_required_raises(tmp_path, monkeypatch):

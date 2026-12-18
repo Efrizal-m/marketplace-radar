@@ -35,7 +35,7 @@ Pengendali (laptop / VPS)
 
 ## 1. Status prototype: apa yang sudah teruji dan apa yang harus kamu cek
 
-**Sudah teruji otomatis (147 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
+**Sudah teruji otomatis (156 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
 
 - Navigasi: buka link toko → tab *Produk* → urutan *Terbaru* (Tokopedia/Blibli lewat *Urutkan* → *Terbaru* → *Terapkan*).
   Halaman yang lambat termuat ditunggu (layar dibaca ulang sampai tombol/kartu muncul, maks. 30 detik) tanpa
@@ -184,7 +184,9 @@ Karena itu radar memakai paket Python **uiautomator2** bila terpasang (`ui_backe
   oleh aplikasi yang memeriksanya.
 - Pengerasan dari radar: `u2.apk` disimpan di `/data/local/tmp/.radar/` (izin 700, isinya tidak bisa dicek aplikasi
   lain; lokasi bawaan `/data/local/tmp/u2.apk` berizin 777 dan dikenal luas), server memakai **port acak** per sesi
-  (bukan 9008), dan sisa server dari sesi yang terputus dihentikan dulu.
+  (bukan 9008), dan sisa server dari sesi yang terputus dihentikan dulu. Port dipilih dari 20000–32000, di bawah
+  port efemeral Android: port yang sedang dipakai koneksi aplikasi lain pernah membuat server gagal
+  (`EADDRINUSE`); bila gagal, radar mencoba sekali lagi di port lain.
 - **Sisa risiko:** server tidak punya autentikasi dan tidak bisa diikat ke localhost, jadi selama sesi ia bisa
   dihubungi dari jaringan yang sama dengan HP (Wi-Fi, tailnet). Pakai Wi-Fi yang kamu percaya (tanpa tamu), atau
   data seluler (koneksi masuk dari internet umumnya diblok operator; hanya perangkat tailnet-mu yang bisa masuk).
@@ -360,6 +362,7 @@ Jangan membuka port 8080/5555 di firewall VPS (`sudo ufw deny 5555; sudo ufw den
 | `Tidak menemukan '^Terbaru$'` | teks tombol berbeda: `capture` lalu sesuaikan `nav_steps` |
 | `Tidak menemukan '^Penilaian Produk$'` (model 1) | judul bagian ulasan berubah: lihat `run<id>_toreviews*.xml`, sesuaikan `[marketplaces.shopee.ui] review_open` |
 | kejadian `star_filter_missing` (model 1) | popup bintang berubah: lihat `run<id>_star<n>_open.xml`, sesuaikan `star_select`; ulasan tetap dibaca tanpa filter |
+| model 5 mencatat `(tanpa varian)` padahal produknya bervarian | judul grup/chip varian tidak terbaca: lihat `run<id>_product.xml`/`_variants.xml`, sesuaikan `variant_header` / `variant_open` |
 | `tidak ada kartu produk terbaca` | struktur kartu berbeda: `capture` + `parse-xml`, sesuaikan `card_rules` |
 | `Masih masa jeda setelah 'captcha'` | buka HP, cek aplikasi normal kembali, lalu `collect --force` |
 | `foreign_app` | link toko terbuka di browser/aplikasi lain: ganti bentuk URL toko |
@@ -569,16 +572,34 @@ dan perkiraan laku per hari dari selisih stok.
 
 ```toml
 [jobs.stock]
-daily_page_cap = 30
+daily_page_cap = 60      # ±3–7 halaman per SKU (1 halaman produk + 1 per varian yang diketuk)
 low_stock = 10
 [[jobs.stock.targets]]
 marketplace = "shopee"
 name = "Hoodie pesaing"
-url = "https://shopee.co.id/...-i.333.444"
+url = "https://shopee.co.id/product/333/444"
 keyword = "hoodie polos"
 ```
 - Jadwal bawaan: tiap hari 07:00 WIB. Untuk SKU yang sangat laku, tambah jadwal (mis. 2x sehari) asal jatah cukup.
 - Radar tidak menaikkan iklan sendiri; itu keputusanmu di Seller Center.
+- **Uji HP asli (18 Des 2026, satu produk per marketplace)**: ±1 menit dan 3–7 halaman per SKU. Panel tombol
+  Beli/Keranjang **tidak pernah dibuka**, jadi yang terbaca hanya yang tampil di halaman produk:
+
+  | | Nama varian | Varian habis | Angka stok |
+  |---|---|---|---|
+  | Tokopedia | baris **"6 Warna ›"** membuka panel "Pilih varian" (chip bernama) | tombol panel jadi **"Stok Habis"** (teruji); foto di halaman produk bertulisan "Habis" | **"Stok tersedia"** tanpa angka; angka diduga hanya saat menipis ("Sisa N", belum terlihat) |
+  | Shopee | deretan **foto tanpa teks**; nama terbaca setelah foto dipilih ("Warna: Navy") | **belum terlihat** (kedua produk uji tersedia semua); radar menganggap tulisan "Habis" di foto atau di halaman sebagai habis | **tidak ada** (hanya di panel Beli/Keranjang) |
+  | Blibli | chip bernama + "Warna: graphite" | **"(Stok habis)"** di samping nama + spanduk "Stoknya lagi habis…" (teruji) | **tidak ada**; ada "Terjual 57" (angka pasti, per produk) |
+
+  - Tiap varian diketuk satu per satu (maks. `max_variant_taps`) lalu dicek bahwa judul grupnya benar-benar
+    berganti ke varian itu; varian yang sudah terpilih tidak diketuk lagi (bisa membatalkan pilihannya).
+  - Foto Shopee yang tidak bisa dipilih memakai nama dari urutan cek sebelumnya, supaya peralihan
+    "tersedia → habis" tetap terdeteksi sebagai varian yang sama.
+  - Akibatnya **perkiraan laku/hari** (selisih angka stok) umumnya kosong; yang andal adalah peringatan
+    **habis / tersedia lagi / semua varian habis**. Harga per varian ikut tercatat (Shopee bisa beda per warna).
+  - Tokopedia membuka produk dari hasil pencarian sebagai lembar di atas daftar, tetapi link produk langsung (yang
+    dipakai radar) membuka halaman penuh. Link produk: **Bagikan → Salin link** (`tk.tokopedia.com/...`), buka lalu salin
+    alamat akhirnya tanpa `?share_id=...`. Blibli: link `/p/...` berakhiran `ps--...` atau `is--...`.
 
 ### 11.6 Model 6 — Promo & Visual Offer Analytics (`radar promo`)
 

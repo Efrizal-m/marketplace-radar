@@ -33,6 +33,31 @@ class ProductInfo:
     rating: Optional[float] = None
 
 
+def _page_prices(texts: list[UiNode]) -> list[tuple[tuple[int, int], int]]:
+    """Harga di layar menurut urutan baca (atas ke bawah, kiri ke kanan). "Rp" yang terpisah dari angkanya
+    (Shopee, panel varian Tokopedia: "Rp" + "49.000") digabung dengan angka di sebelah kanannya."""
+    out: list[tuple[tuple[int, int], int]] = []
+    used: set[int] = set()
+    for n in texts:
+        if re.fullmatch(r"(?i)rp\.?", n.label.strip()):
+            cy = (n.bounds.top + n.bounds.bottom) / 2
+            nums = [m for m in texts if m is not n and re.fullmatch(r"\d{1,3}(\.\d{3})+|\d{1,6}", m.label.strip())
+                    and abs((m.bounds.top + m.bounds.bottom) / 2 - cy) <= 20 and -4 <= m.bounds.left - n.bounds.right < 30]
+            if nums:
+                m = min(nums, key=lambda m: m.bounds.left)
+                used.add(id(m))
+                value = tp.parse_price("Rp" + m.label.strip())
+                if value:
+                    out.append(((n.bounds.top, n.bounds.left), value))
+    for n in texts:
+        if id(n) in used:
+            continue
+        value = tp.parse_price(n.label)
+        if value:
+            out.append(((n.bounds.top, n.bounds.left), value))
+    return sorted(out, key=lambda x: x[0])
+
+
 def parse_product_page(root: UiNode, ui: dict[str, Any]) -> ProductInfo:
     texts = root.texts()
     info = ProductInfo()
@@ -43,8 +68,9 @@ def parse_product_page(root: UiNode, ui: dict[str, Any]) -> ProductInfo:
     h = root.bounds.height or 2400
     top_titles = [n for n in titles if n.bounds.top < h * 0.6] or titles
     if top_titles:
-        info.title = max(top_titles[:4], key=lambda n: len(n.label)).label
-    prices = [p for p in (tp.parse_price(n.label) for n in texts) if p]
+        # "￼" = gambar lencana di dalam teks judul (Mall/Official): dibuang
+        info.title = " ".join(max(top_titles[:4], key=lambda n: len(n.label)).label.replace("\ufffc", " ").split())
+    prices = [p for _, p in _page_prices(texts)]
     if prices:
         info.price = prices[0]
         bigger = [p for p in prices[1:3] if p > prices[0]]
@@ -282,14 +308,30 @@ class VariantChip:
     node: UiNode = field(repr=False, default=None)  # type: ignore[assignment]
 
 
+def _in_tab(n: UiNode) -> bool:
+    """Teks di dalam tab/tombol kecil (bilah tab Blibli "Ringkasan | Varian | Seller | Detail" yang menempel
+    di atas saat digulir): bukan judul grup varian dan bukan batas bagiannya."""
+    return any(a.clickable and a.bounds.height < 150 for a in n.ancestors())
+
+
+def _is_thumb(n: UiNode) -> bool:
+    """Chip varian berupa foto tanpa teks (Shopee): kotak kecil hampir persegi berisi gambar."""
+    w, h = n.bounds.width, n.bounds.height
+    has_img = "ImageView" in n.cls or any("ImageView" in d.cls for d in n.walk())
+    return has_img and 40 <= w <= 260 and 40 <= h <= 260 and 0.6 <= w / max(h, 1) <= 1.7
+
+
 def parse_variants(root: UiNode, ui: dict[str, Any]) -> list[VariantChip]:
     """Chip varian = node clickable bertulisan pendek di antara judul grup (Warna/Ukuran/...) dan batas
-    berikutnya (judul grup lain, baris Stok/Jumlah, atau tombol). Chip nonaktif / bertulisan Habis = kosong."""
+    berikutnya (judul grup lain, baris Stok/Jumlah, atau tombol). Chip nonaktif / bertulisan Habis = kosong.
+    Chip berupa foto tanpa teks (Shopee) ikut dengan label "": namanya baru terbaca setelah dipilih
+    (selected_variant); tulisan "Habis" di atas fotonya (Tokopedia) menandai varian kosong."""
     head_rx, stop_rx = _rx(ui["variant_header"]), _rx(ui["variant_stop"])
     out_rx = _rx(ui["variant_out"])
     texts = root.texts()
-    headers = [n for n in texts if head_rx.search(n.label) and len(n.label) <= 40 and not n.clickable]
-    stops = [n for n in texts if stop_rx.search(n.label)]
+    headers = [n for n in texts if head_rx.search(n.label) and len(n.label) <= 40 and not n.clickable
+               and not _in_tab(n)]
+    stops = [n for n in texts if (stop_rx.search(n.label) or tp.is_price(n.label)) and not _in_tab(n)]
     from .session import is_forbidden_label
     buttons = [n for n in root.walk() if n.clickable and is_forbidden_label(" ".join(t.label for t in n.texts()))]
     chips: list[VariantChip] = []
@@ -306,9 +348,12 @@ def parse_variants(root: UiNode, ui: dict[str, Any]) -> list[VariantChip]:
             if not (n.bounds.top >= top and n.bounds.bottom <= bottom + 5):
                 continue
             labs = [t.label for t in n.texts()]
-            if not labs:
+            names = [x for x in labs if not out_rx.fullmatch(x.strip())]
+            if not names:
+                if not _is_thumb(n) or any(id(a) in {id(c.node) for c in cands} for a in n.ancestors()):
+                    continue
+                cands.append(VariantChip(group=group, label="", available=n.enabled and not labs, node=n))
                 continue
-            names = [x for x in labs if not out_rx.fullmatch(x.strip())] or labs
             lab = names[0]
             labs = [lab] + [x for x in labs if x is not lab]
             if len(lab) > 40 or tp.is_price(lab) or head_rx.search(lab) or is_forbidden_label(lab):
@@ -332,6 +377,25 @@ def parse_variants(root: UiNode, ui: dict[str, Any]) -> list[VariantChip]:
     return chips
 
 
+def selected_variant(root: UiNode, ui: dict[str, Any], group: Optional[str] = None) -> Optional[str]:
+    """Varian yang sedang terpilih menurut judul grupnya: "Warna: Navy" (Shopee), atau judul "Warna:" + teks
+    nilai di kanannya (Tokopedia, Blibli). None = belum ada yang terpilih / judulnya tidak terlihat."""
+    head_rx = _rx(ui["variant_header"])
+    texts = root.texts()
+    for h in texts:
+        if h.clickable or len(h.label) > 40 or not head_rx.search(h.label) or _in_tab(h):
+            continue
+        if group and re.sub(r"\s*[:(].*$", "", h.label).strip().lower() != group.lower():
+            continue
+        m = re.match(r"^[^:]+:\s*(\S.*)$", h.label)
+        if m:
+            return m.group(1).strip()
+        right = [n for n in texts if n is not h and not n.clickable
+                 and abs(n.bounds.top - h.bounds.top) <= 12 and 0 <= n.bounds.left - h.bounds.right < 60]
+        return min(right, key=lambda n: n.bounds.left).label.strip() if right else None
+    return None
+
+
 @dataclass
 class StockReading:
     stock: Optional[int] = None
@@ -340,7 +404,11 @@ class StockReading:
 
 
 def parse_stock(root: UiNode, ui: dict[str, Any]) -> StockReading:
+    """Status stok halaman/panel: habis (0), angka ("Sisa 5", "Stok: 23"), atau tersedia tanpa angka
+    (Tokopedia "Stok tersedia"). Angka didahulukan daripada "tersedia"."""
     out_rx = _rx(ui["stock_out"])
+    in_rx = _rx(ui["stock_in"]) if ui.get("stock_in") else None
+    plain: Optional[StockReading] = None
     for n in root.texts():
         lab = n.label
         if n.clickable or any(a.clickable and a.bounds.height < 300 for a in n.ancestors()):
@@ -352,7 +420,9 @@ def parse_stock(root: UiNode, ui: dict[str, Any]) -> StockReading:
             if m:
                 val = int(m.group(1).replace(".", ""))
                 return StockReading(val, lab, val > 0)
-    return StockReading()
+        if plain is None and in_rx is not None and in_rx.search(lab):
+            plain = StockReading(None, lab, True)
+    return plain or StockReading()
 
 
 # ====================================================================== promo

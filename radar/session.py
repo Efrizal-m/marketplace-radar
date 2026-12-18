@@ -405,7 +405,9 @@ class BaseSession:
     def find_step(self, root: UiNode, step: NavStep) -> Optional[UiNode]:
         """Node untuk satu langkah navigasi: lewat teks (pattern/near), atau resource-id (rid) bila teksnya tidak ada."""
         node = None
-        if step.pattern:
+        if step.pattern and step.self_tap:
+            node = next((n for n in find_by_text(root, step.pattern) if not is_forbidden_label(n.label)), None)
+        elif step.pattern:
             node = self.find_near(root, step.pattern, step.near) if step.near else self.find_tappable(root, step.pattern)
         if node is None and step.rid:
             node = self.find_by_rid(root, step.rid)

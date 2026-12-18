@@ -21,6 +21,8 @@ class NavStep:
     near: str = ""               # regex judul bagian: pilih tombol yang paling dekat DI BAWAH judul ini
     scrolls: int = 0             # boleh scroll sekian kali untuk mencari tombolnya
     rid: str = ""                # regex resource-id, untuk tombol ikon tanpa teks (mis. Blibli layout_sort_chip)
+    self_tap: bool = False       # ketuk teksnya sendiri, bukan kontainer terdekat yang bisa diketuk (Tokopedia
+                                 # "6 Warna": kontainernya juga memuat deretan foto varian, tengahnya jatuh di foto)
 
 
 @dataclass

@@ -155,21 +155,28 @@ class AdbDevice:
             os.environ.setdefault("ADBUTILS_ADB_PATH", exe)
         os.environ.setdefault("U2_APK_PATH", f"{U2_DEVICE_DIR}/u2.apk")
         # Server mendengarkan di semua antarmuka tanpa autentikasi (tidak ada opsi bind ke localhost): hidupkan
-        # hanya selama sesi, di port acak, bukan 9008 yang dikenal luas.
-        port = random.SystemRandom().randint(20000, 60000)
-        try:
-            # Sisa server dari sesi yang terputus memegang UiAutomation ("already registered"): hentikan dulu.
-            # Pola '[c]om...' agar pkill -f tidak ikut mencocokkan (dan membunuh) baris perintah shell ini sendiri.
-            self.shell(f"mkdir -p {U2_DEVICE_DIR} && chmod 700 {U2_DEVICE_DIR}; "
-                       "pkill -f '[c]om.github.uiautomator2.Console'; true")
-            d = uiautomator2.connect(self.serial, port=port, timeout=self.timeout_s)
-            d.start_uiautomator()
-        except Exception as e:  # paket pihak ketiga: jenis galatnya beragam
-            if self.ui_backend == "uiautomator2":
-                raise AdbError(f"Server uiautomator2 gagal dijalankan di HP: {e}") from e
-            log.warning("Server uiautomator2 gagal dijalankan (%s); layar dibaca dengan 'uiautomator dump'.", e)
-            self._u2_off = True
-            return None
+        # hanya selama sesi, di port acak, bukan 9008 yang dikenal luas. Rentangnya di bawah port efemeral Android
+        # (32768–60999): port yang sedang dipakai koneksi keluar aplikasi lain membuat server gagal
+        # ("bind failed: EADDRINUSE", pernah terjadi di HP uji). Gagal sekali: coba sekali lagi di port lain.
+        rng = random.SystemRandom()
+        for attempt in (1, 2):
+            try:
+                # Sisa server dari sesi yang terputus memegang UiAutomation ("already registered"): hentikan dulu.
+                # Pola '[c]om...' agar pkill -f tidak ikut mencocokkan (dan membunuh) perintah shell ini sendiri.
+                self.shell(f"mkdir -p {U2_DEVICE_DIR} && chmod 700 {U2_DEVICE_DIR}; "
+                           "pkill -f '[c]om.github.uiautomator2.Console'; true")
+                d = uiautomator2.connect(self.serial, port=rng.randint(20000, 32000), timeout=self.timeout_s)
+                d.start_uiautomator()
+                break
+            except Exception as e:  # paket pihak ketiga: jenis galatnya beragam
+                if attempt == 1:
+                    log.info("Server uiautomator2 gagal dijalankan (%s); dicoba sekali lagi di port lain.", e)
+                    continue
+                if self.ui_backend == "uiautomator2":
+                    raise AdbError(f"Server uiautomator2 gagal dijalankan di HP: {e}") from e
+                log.warning("Server uiautomator2 gagal dijalankan (%s); layar dibaca dengan 'uiautomator dump'.", e)
+                self._u2_off = True
+                return None
         self._u2_limit_idle_wait(d)
         self._u2 = d
         log.info("Layar dibaca lewat uiautomator2; servernya jalan di HP sampai sesi selesai.")

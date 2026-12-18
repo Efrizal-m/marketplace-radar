@@ -18,7 +18,7 @@ COMMON_UI: dict = {
     "store_ignore": [r"^aktif", r"online", r"pengikut", r"^\d", r"^(ikuti|chat|follow)", r"terakhir",
                      r"^(kota|kab\.?) ", r"produk$", r"penilaian", r"^(star|mall|official)"],
     "product_ignore": [r"^(beli|keranjang|chat|bagikan|favorit)", r"^(rincian|spesifikasi|deskripsi)", r"^pilih",
-                       r"^aktif", r"lainnya dari", r"^(penilaian|ulasan)"],
+                       r"^aktif", r"lainnya dari", r"^(penilaian|ulasan)", r"^stoknya", r"kabari saat"],
 
     # ---------------------------------------------------------------- ulasan (model 1)
     # Dari halaman produk ke daftar ulasan.
@@ -45,10 +45,14 @@ COMMON_UI: dict = {
     # ---------------------------------------------------------------- varian & stok (model 5)
     "variant_open": [],     # langkah membuka panel varian bila tidak tampil langsung di halaman produk
     "variant_header": r"^(warna|ukuran|variasi|varian|size|tipe|model|pilihan|isi|rasa|motif)\b",
-    "variant_stop": r"^(stok|jumlah|kuantitas|sisa|deskripsi|detail|spesifikasi|pengiriman|rincian)\b",
+    # batas bawah daftar chip varian (judul grup lain, jumlah/stok, bagian halaman berikutnya); teks harga juga batas
+    "variant_stop": (r"^(stok|jumlah|kuantitas|sisa|deskripsi|detail|spesifikasi|pengiriman|rincian|kunjungi"
+                     r"|lihat semua|ulasan|penilaian|produk lainnya)\b"),
     "variant_out": r"(stok habis|habis|tidak tersedia|kosong)",
     "stock_count": [r"stok\s*(?:total)?\s*:?\s*(?:sisa\s*)?(\d[\d.]*)", r"sisa\s+(\d[\d.]*)", r"tersisa\s+(\d[\d.]*)"],
-    "stock_out": r"^(stok habis|habis|stok kosong|barang habis|tidak tersedia)",
+    # Blibli: "(Stok habis)" di samping nama varian terpilih + spanduk "Stoknya lagi habis. Kabari saat stok tersedia"
+    "stock_out": r"^\(?\s*(stok habis|habis|stok kosong|barang habis|tidak tersedia)\b|^stoknya (lagi |sedang )?habis",
+    "stock_in": r"^stok tersedia$",     # Tokopedia: varian ada, jumlahnya tidak ditampilkan (angka hanya saat menipis)
     "variant_close": [],    # tombol tutup panel varian (default: tombol kembali)
 
     # ---------------------------------------------------------------- promo toko (model 6)
@@ -79,13 +83,18 @@ SHOPEE_UI: dict = {
     "review_rating_id": r"icon_star(\d)$",
     "review_ignore_ids": ["author_username"],
     "review_card_id": r"rating_card$",
-    "variant_open": [{"pattern": r"^(pilih\s+)?variasi", "optional": True, "scrolls": 1,
-                      "note": "baris Variasi di halaman produk (bukan tombol Beli)"}],
+    # Model 5: varian tampil langsung di halaman produk sebagai deretan FOTO tanpa teks; namanya terbaca setelah
+    # dipilih ("Warna: Navy"). Angka stok hanya ada di panel tombol Beli/Keranjang (tidak pernah dibuka).
+    "variant_open": [],
 }
 
 TOKOPEDIA_UI: dict = {
     "search_url": "https://www.tokopedia.com/search?q={q}",
     "review_open": [{"pattern": r"^lihat semua", "near": r"(ulasan pembeli|ulasan|rating & ulasan)", "scrolls": 3}],
+    # Model 5: baris "6 Warna ›" membuka panel "Pilih varian" (chip bernama, "Jumlah: Stok tersedia"/"Sisa N",
+    # varian kosong -> tombol "Stok Habis"). Teksnya sendiri yang diketuk: kontainernya juga memuat deretan foto.
+    "variant_open": [{"pattern": r"^\d+\s+(warna|ukuran|varian|pilihan|model|tipe|motif|rasa|size)\b",
+                      "optional": True, "scrolls": 1, "self_tap": True, "note": "baris 'N Warna' di halaman produk"}],
 }
 
 BLIBLI_UI: dict = {
@@ -93,5 +102,6 @@ BLIBLI_UI: dict = {
     # logo "Flash sale" berupa gambar; teksnya hanya "Berakhir dalam" + hitung mundur di sebelahnya
     "flash_sale": r"(flash[ _]?sale|promo kilat|flash deals?|kejar diskon|serba kilat|^berakhir dalam$)",
     "review_open": [{"pattern": r"^(lihat semua|semua ulasan)", "near": r"(ulasan|review)", "scrolls": 3}],
-    "variant_open": [{"pattern": r"^pilih (varian|ukuran|warna)", "optional": True, "scrolls": 1}],
+    # Model 5: chip varian bernama langsung di halaman produk ("Warna: graphite" + chip graphite/olive/...).
+    "variant_open": [],
 }

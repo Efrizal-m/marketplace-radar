@@ -64,11 +64,11 @@ def _rp(v: int) -> str:
 
 LABELS = {
     "shopee": {"reviews_header": "Penilaian Produk", "store_btn": "Kunjungi Toko", "buy": ["Chat", "Masukkan Keranjang", "Beli Sekarang"],
-               "variant_row": "Pilih Variasi", "star": "{n} Bintang ({c})", "variant_prefix": "Variasi: "},
+               "star": "{n} Bintang ({c})", "variant_prefix": "Variasi: "},
     "tokopedia": {"reviews_header": "Ulasan Pembeli", "store_btn": "Kunjungi", "buy": ["Chat", "+ Keranjang", "Beli Langsung"],
-                  "variant_row": None, "star": "★ {n}", "variant_prefix": "Varian: "},
+                  "star": "★ {n}", "variant_prefix": "Varian: "},
     "blibli": {"reviews_header": "Ulasan", "store_btn": "Kunjungi toko", "buy": ["Chat", "+ Keranjang", "Beli sekarang"],
-               "variant_row": "Pilih varian", "star": "{n} Bintang", "variant_prefix": "Varian: "},
+               "star": "{n} Bintang", "variant_prefix": "Varian: "},
 }
 
 
@@ -150,20 +150,8 @@ class FakeShop:
         sv.children.append(N(TV, f"{it.rating} | {it.sold}", (40, y(1210), 700, y(1260))))
         top = 1290
         if it.variants:
-            if self.L["variant_row"]:
-                sv.children.append(self._button(f"{self.L['variant_row']} ({len(it.variants)} {it.variant_group})",
-                                                (0, y(top), W, y(top + 110)), self._open_variants))
-                top += 130
-            else:  # Tokopedia: chip varian langsung di halaman produk
-                sel = s.get("selected")
-                sv.children.append(N(TV, f"{it.variant_group}: {sel or 'Pilih'}", (40, y(top), 700, y(top + 50))))
-                top += 60
-                self._chips(sv, it, (top - off), s)
-                top += ((len(it.variants) + 3) // 4) * 120 + 20
-                stock = dict(it.variants).get(sel) if sel else sum(v for _, v in it.variants)
-                txt = (f"Stok: Sisa {stock}" if sel and stock else "Stok habis" if sel else f"Stok Total: {stock}")
-                sv.children.append(N(TV, txt, (40, y(top), 700, y(top + 50))))
-                top += 80
+            top = {"shopee": self._shopee_photos, "tokopedia": self._toped_variant_row,
+                   "blibli": self._blibli_chips}[self.mp](sv, it, s, y, top)
         sv.children.append(N(TV, it.store, (200, y(top + 20), 700, y(top + 80))))
         sv.children.append(N(TV, "Aktif 5 menit lalu", (200, y(top + 90), 700, y(top + 140))))
         sv.children.append(self._button(self.L["store_btn"], (780, y(top + 20), 1040, y(top + 100)), None))
@@ -185,32 +173,95 @@ class FakeShop:
             r = it.reviews[0]
             sv.children.append(N(TV, r.text, (40, y(rtop + 100), 1040, y(rtop + 200))))
         bar = N(VG, b=(0, 2260, W, H))
-        for i, lab in enumerate(self.L["buy"]):
-            bar.children.append(self._forbidden(lab, (i * 360, 2270, i * 360 + 350, 2390)))
+        sel = s.get("selected") or (it.variants[0][0] if it.variants else None)
+        if self.mp == "blibli" and it.variants and dict(it.variants).get(sel) == 0:
+            # Blibli asli (Des 2026): tombol beli diganti "Cek produk serupa" (tanpa kata "stok")
+            bar.children.append(self._button("Cek produk serupa", (300, 2270, 800, 2390), None))
+        else:
+            for i, lab in enumerate(self.L["buy"]):
+                bar.children.append(self._forbidden(lab, (i * 360, 2270, i * 360 + 350, 2390)))
         root.children.append(bar)
-        if s.get("sheet"):
-            self._render_variant_sheet(root, it, s)
+        if s.get("sheet") and self.mp == "tokopedia":
+            # panel = jendela aktif: uiautomator (root_in_active) hanya membaca panelnya, bukan halaman di belakang,
+            # dan halaman di belakangnya tidak bisa disentuh
+            self._hot = []
+            root.children = [self._toped_panel(it, s)]
 
-    def _chips(self, parent: N, it: FakeItem, top: int, s: dict) -> None:
-        for i, (lab, stock) in enumerate(it.variants):
-            x = 40 + (i % 4) * 250
-            t = top + (i // 4) * 120
-            extra = [N(TV, "Habis", (x + 150, t + 5, x + 230, t + 40))] if (stock == 0 and self.mp == "tokopedia") else None
-            enabled = stock > 0 or self.mp == "tokopedia"
-            parent.children.append(self._button(lab, (x, t, x + 230, t + 100), (lambda l=lab: self._select(l)),
-                                                enabled=enabled, extra=extra))
-
-    def _render_variant_sheet(self, root: N, it: FakeItem, s: dict) -> None:
-        sheet = N(VG, b=(0, 1100, W, H))
+    def _shopee_photos(self, sv: N, it: FakeItem, s: dict, y, top: int) -> int:
+        """Shopee 3.87: "Warna" + deretan FOTO tanpa teks; memilih foto -> "Warna: Navy". ASUMSI (belum terlihat
+        di HP): foto varian yang habis bertulisan "Habis" seperti di Tokopedia."""
         sel = s.get("selected")
-        sheet.children.append(N(TV, _rp(it.price), (300, 1130, 700, 1190)))
-        stock = dict(it.variants).get(sel) if sel else sum(v for _, v in it.variants)
-        sheet.children.append(N(TV, (f"Stok: {stock}" if stock else "Stok Habis"), (300, 1200, 700, 1250)))
-        sheet.children.append(N(TV, it.variant_group, (40, 1300, 400, 1360)))
-        self._chips(sheet, it, 1380, s)
-        sheet.children.append(N(TV, "Jumlah", (40, 1900, 300, 1960)))
-        sheet.children.append(self._forbidden(self.L["buy"][1], (40, 2200, 1040, 2340)))
-        root.children.append(sheet)
+        sec = N(VG, b=(0, y(top - 6), W, y(top + 225)))       # bagian varian punya kontainer sendiri (seperti aslinya)
+        sec.children.append(N(TV, f"{it.variant_group}: {sel}" if sel else it.variant_group, (31, y(top), 1048, y(top + 42))))
+        for i, (lab, stock) in enumerate(it.variants):
+            x = 31 + i * 147
+            b = (x, y(top + 63), x + 126, y(top + 189))
+            kids = [N("android.widget.ImageView", b=b)] + \
+                ([N(TV, "Habis", (x + 25, y(top + 110), x + 100, y(top + 142)))] if stock == 0 else [])
+            sec.children.append(self._hot_add(N(VG, b=b, children=kids), (lambda l=lab: self._select(l)), f"foto:{lab}"))
+        sv.children.append(sec)
+        return top + 220
+
+    def _toped_variant_row(self, sv: N, it: FakeItem, s: dict, y, top: int) -> int:
+        """Tokopedia: baris "6 Warna ›" (teksnya di atas View yang membuka panel) + foto bertanda "Habis". Kontainernya
+        juga bisa diketuk dan tengahnya jatuh di deretan foto (mengetuk foto tidak membuka panel)."""
+        cont = self._hot_add(N(VG, b=(0, y(top), W, y(top + 258))), None, "kontainer varian")
+        cont.children.append(self._hot_add(N("android.view.View", b=(0, y(top + 27), W, y(top + 69))),
+                                           self._open_variants, "baris varian"))
+        cont.children.append(N(TV, f"{len(it.variants)} {it.variant_group}", (31, y(top + 27), 1000, y(top + 69))))
+        for i, (lab, stock) in enumerate(it.variants):
+            x = 31 + i * 161
+            b = (x, y(top + 90), x + 147, y(top + 237))
+            kids = [N("android.widget.ImageView", b=b)] + \
+                ([N(TV, "Habis", (x + 25, y(top + 140), x + 100, y(top + 172)))] if stock == 0 else [])
+            cont.children.append(self._hot_add(N("android.widget.FrameLayout", b=b, children=kids), None, f"foto:{lab}"))
+        sv.children.append(cont)
+        return top + 280
+
+    def _toped_panel(self, it: FakeItem, s: dict) -> N:
+        """Panel "Pilih varian" Tokopedia (teks terbaca tanpa OCR): "Warna:" + nama terpilih, chip bernama,
+        "Jumlah: Stok tersedia" ("Sisa N" bila ≤ 10, ASUMSI), varian habis -> tombol nonaktif "Stok Habis"."""
+        sel = s.get("selected") or it.variants[0][0]
+        stock = dict(it.variants)[sel]
+        sheet = N("android.widget.FrameLayout", b=(0, 873, W, H), desc="Lembar bawah")
+        body = self._hot_add(N(VG, b=(0, 873, W, H)), None, "panel")
+        body.children += [N(TV, "Pilih varian", (126, 915, 375, 978)), N(TV, _rp(it.price), (310, 1052, 545, 1118)),
+                          N(TV, f"{it.variant_group}:", (31, 1468, 159, 1516)), N(TV, sel, (170, 1468, 400, 1516)),
+                          self._button("Panduan ukuran", (756, 1468, 1048, 1516), None)]
+        for i, (lab, _) in enumerate(it.variants):
+            x, t = 31 + (i % 3) * 330, 1537 + (i // 3) * 126
+            body.children.append(self._button(lab, (x, t, x + 310, t + 116), (lambda l=lab: self._select(l)),
+                                              cls="android.widget.FrameLayout"))
+        if stock > 0:
+            body.children += [N(TV, "Jumlah:", (31, 1996, 165, 2044)),
+                              N(TV, f"Sisa {stock}" if stock <= 10 else "Stok tersedia", (175, 1996, 768, 2044)),
+                              self._forbidden("Beli langsung", (31, 2169, 529, 2274)),
+                              self._forbidden("+ Keranjang", (550, 2169, 1048, 2274))]
+        else:
+            body.children.append(N("android.widget.Button", "Stok Habis", (31, 2169, 1048, 2274)))
+        sheet.children.append(body)
+        return sheet
+
+    def _blibli_chips(self, sv: N, it: FakeItem, s: dict, y, top: int) -> int:
+        """Blibli: "Warna: " + nama terpilih, chip foto bernama langsung di halaman produk. Varian terpilih yang habis
+        (asli, Des 2026): "(Stok habis)" di samping namanya + spanduk "Stoknya lagi habis. Kabari saat stok tersedia"."""
+        sel = s.get("selected") or it.variants[0][0]
+        out = dict(it.variants).get(sel) == 0
+        sec = N(VG, b=(0, y(top - 6), W, y(top + 245)))
+        sec.children += [N(TV, f"{it.variant_group}: ", (42, y(top), 145, y(top + 39))), N(TV, sel, (156, y(top), 300, y(top + 39)))]
+        if out:
+            sec.children.append(N(TV, "(Stok habis)", (310, y(top), 470, y(top + 39))))
+        for i, (lab, _) in enumerate(it.variants):
+            x = 42 + i * 159
+            chip = N("android.widget.LinearLayout", b=(x, y(top + 61), x + 138, y(top + 236)),
+                     children=[N("android.widget.ImageView", b=(x + 6, y(top + 67), x + 132, y(top + 193))),
+                               N(TV, lab, (x + 9, y(top + 196), x + 129, y(top + 230)))])
+            sec.children.append(self._hot_add(chip, (lambda l=lab: self._select(l)), lab))
+        sv.children.append(sec)
+        if out:
+            sv.children.append(N(TV, "Stoknya lagi habis. Kabari saat stok tersedia", (0, y(top + 250), W, y(top + 300))))
+            return top + 320
+        return top + 260
 
     def _render_reviews(self, root: N, s: dict) -> None:
         it: FakeItem = self.items[s["url"]]
@@ -459,6 +510,8 @@ class FakeShop:
     def _open_variants(self) -> None:
         self.cur["sheet"] = True
 
+    _preselect: Optional[str] = None    # varian yang sudah terpilih saat halaman produk dibuka (Blibli, panel Tokopedia)
+
     def _select(self, label: str) -> None:
         self.cur["selected"] = label
 
@@ -489,6 +542,8 @@ class FakeShop:
         u = urlparse(url)
         if url in self.items:
             self.stack = [{"kind": "product", "url": url, "offset": 0}]
+            if self._preselect:
+                self.stack[0]["selected"] = self._preselect
         elif url in self.stores:
             self.stack = [{"kind": "store", "url": url, "offset": 0}]
         else:

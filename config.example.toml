@@ -187,15 +187,15 @@ map_rules = [
 
 # --- 5. Stockout Alert: stok per varian SKU pesaing, peringatan saat habis/menipis.
 [jobs.stock]
-daily_page_cap = 30          # 1 halaman + 1 per varian yang diketuk
-per_variant = true
+daily_page_cap = 60          # ±3–7 halaman per SKU: 1 halaman produk + 1 per varian yang diketuk
+per_variant = true           # ketuk tiap varian untuk membaca statusnya (habis / tersedia / "Sisa N")
 max_variant_taps = 8
-low_stock = 10
+low_stock = 10               # peringatan "menipis" bila aplikasi menampilkan angka <= ini (Tokopedia "Sisa N")
 
 [[jobs.stock.targets]]
 marketplace = "shopee"
 name = "Hoodie pesaing (best seller)"
-url = "https://shopee.co.id/Hoodie-Pesaing-i.333333.444444"
+url = "https://shopee.co.id/product/333333/444444"   # Bagikan -> Salin Link, buka, salin alamat akhirnya
 keyword = "hoodie polos"     # dipakai di saran "naikkan iklan untuk kata kunci ..."
 
 # --- 6. Promo & Visual Offer Analytics: voucher, flash sale, pola kartu laris, pada momen ramai.
