@@ -23,6 +23,7 @@ class ProductCard:
     rating: Optional[float] = None
     reviews: Optional[int] = None
     location: Optional[str] = None
+    shop: Optional[str] = None                     # nama toko bila kartu menampilkannya (Blibli tv_seller_info)
     badges: list[str] = field(default_factory=list)
     is_ad: bool = False
     bounds: Bounds = field(default_factory=lambda: Bounds(0, 0, 0, 0))
@@ -44,6 +45,7 @@ class CardRules:
     title_strip_patterns: tuple[str, ...] = ()     # regex yang dibuang dari judul (mis. sisa lencana "Star+")
     strike_price_ids: tuple[str, ...] = ()         # resource-id harga coret yang ditulis tanpa "Rp" (Blibli)
     ignore_resource_ids: tuple[str, ...] = ()      # resource-id label kartu yang bukan judul (Shopee itemCardLabel)
+    shop_resource_ids: tuple[str, ...] = ()        # resource-id nama toko di kartu (Blibli tv_seller_info)
     # Judul hanya teks yang berada DI ATAS harga, paling jauh sekian piksel (None = tidak dibatasi). Untuk kartu hasil
     # OCR (Tokopedia): tulisan di dalam foto produk (jauh di atas harga) dan nama toko/promo (di bawah harga) bukan judul.
     title_max_gap: Optional[int] = None
@@ -183,6 +185,14 @@ class CardExtractor:
         for n in texts:
             lab = n.label
             if n is titles[0] or n is title_node or lab == title_node.label:
+                continue
+            if self.rules.shop_resource_ids and n.resource_id and \
+                    any(n.resource_id.endswith(r) for r in self.rules.shop_resource_ids):
+                # Blibli: toko resmi/flagship menulis namanya, penjual biasa hanya kotanya ("Kota Jakarta Selatan")
+                if tp.LOCATION_RE.match(lab.strip()):
+                    card.location = card.location or lab.strip()
+                else:
+                    card.shop = card.shop or lab.strip()
                 continue
             # teks yang diabaikan (mis. "4.8 Penilaian Toko" = rating TOKO) tidak dibaca sebagai terjual/rating/
             # ulasan/lokasi, tetapi tetap boleh tercatat sebagai lencana

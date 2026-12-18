@@ -35,7 +35,7 @@ Pengendali (laptop / VPS)
 
 ## 1. Status prototype: apa yang sudah teruji dan apa yang harus kamu cek
 
-**Sudah teruji otomatis (156 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
+**Sudah teruji otomatis (163 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
 
 - Navigasi: buka link toko → tab *Produk* → urutan *Terbaru* (Tokopedia/Blibli lewat *Urutkan* → *Terbaru* → *Terapkan*).
   Halaman yang lambat termuat ditunggu (layar dibaca ulang sampai tombol/kartu muncul, maks. 30 detik) tanpa
@@ -362,6 +362,7 @@ Jangan membuka port 8080/5555 di firewall VPS (`sudo ufw deny 5555; sudo ufw den
 | `Tidak menemukan '^Terbaru$'` | teks tombol berbeda: `capture` lalu sesuaikan `nav_steps` |
 | `Tidak menemukan '^Penilaian Produk$'` (model 1) | judul bagian ulasan berubah: lihat `run<id>_toreviews*.xml`, sesuaikan `[marketplaces.shopee.ui] review_open` |
 | kejadian `star_filter_missing` (model 1) | popup bintang berubah: lihat `run<id>_star<n>_open.xml`, sesuaikan `star_select`; ulasan tetap dibaca tanpa filter |
+| laporan merek: toko "(tidak terbaca)" | detail dibuka tetapi bagian toko tidak ketemu dalam `detail_scrolls` gulir: lihat `run<id>_detail_<n>_s*.png`, naikkan `detail_scrolls` |
 | model 5 mencatat `(tanpa varian)` padahal produknya bervarian | judul grup/chip varian tidak terbaca: lihat `run<id>_product.xml`/`_variants.xml`, sesuaikan `variant_header` / `variant_open` |
 | `tidak ada kartu produk terbaca` | struktur kartu berbeda: `capture` + `parse-xml`, sesuaikan `card_rules` |
 | `Masih masa jeda setelah 'captcha'` | buka HP, cek aplikasi normal kembali, lalu `collect --force` |
@@ -561,6 +562,24 @@ map_rules = [{ match = "100ml", map_price = 129000 }]
 - **Tindak lanjut tetap manual**: radar tidak melapor ke marketplace, tidak menghubungi penjual. Temuan adalah dugaan
   otomatis; cek dulu sebelum bertindak.
 - Jadwal bawaan: Senin, Rabu, Jumat 14:00 WIB.
+- Kata di `counterfeit_words` dicocokkan sebagai **kata utuh** ("kw" tidak menandai "Kwalitas"); entri berisi `\`
+  dianggap regex.
+- **Uji HP asli (18 Des 2026, merek toko contoh, MAP rekaan)**: pembacaan hasil pencarian sama dengan model 2. Per kata
+  kunci per marketplace ±1–2,5 menit dan 7–11 halaman dengan `max_detail_per_keyword = 2`; tiap detail yang dibuka
+  = 1 halaman + paling banyak `detail_scrolls` (bawaan 3) gulir untuk mencari bagian toko.
+  - **Nama toko**: Shopee di halaman detail, ±1 gulir di bawah judul (`labelShopUserName`). Tokopedia di halaman
+    detail, tetapi bagian tokonya tanpa teks aksesibilitas: dibaca dengan OCR, nama = baris di atas lokasi toko
+    ("Kab. Bekasi (+3 lokasi) · 319 total barang"); toko resmi (Mall) letaknya lebih bawah (±2 gulir). Blibli
+    menulis nama toko resmi/flagship langsung di kartu hasil pencarian (tidak perlu membuka detail); penjual biasa
+    hanya menulis kotanya, jadi detailnya dibuka (`tv_supplier_name`).
+  - Harga untuk MAP diambil dari kartu hasil pencarian; layar detail yang sudah digulir berisi kartu rekomendasi
+    produk lain, jadi harga/lokasinya tidak dipakai.
+  - Setelah kembali dari detail, daftar hasil tetap di posisi yang sama (Shopee, Tokopedia, Blibli). Sebelum
+    mengetuk kartu berikutnya radar tetap memastikan kartunya masih di tempat; bila daftar berpindah, kartu itu
+    dilewati agar nama toko produk lain tidak tercatat sebagai bukti. Ketukan yang tidak membuka halaman produk
+    tidak diikuti tombol kembali.
+  - Toko yang cocok dengan `official_stores` ditandai `official_check` / `official_under_map`, bukan pelanggaran.
+  - Harga jauh **di atas** MAP (mis. listing Rp2.400.000 untuk tas puluhan ribu) tidak dianggap pelanggaran.
 
 ### 11.5 Model 5 — Stockout Alert (`radar stock`)
 

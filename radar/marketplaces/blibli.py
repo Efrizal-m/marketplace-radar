@@ -41,6 +41,7 @@ def plugin() -> MarketplacePlugin:
             # semua teks kartu Blibli punya resource-id; judul produk selalu tv_product_name (hasil pencarian juga
             # memuat "Diskon maks. 15rb", nama toko, dsb. yang panjangnya mirip judul)
             title_resource_ids=("tv_product_name",),
+            shop_resource_ids=("tv_seller_info",),         # hasil pencarian menampilkan nama toko (model 4)
             ad_patterns=(r"^(ad|ads|iklan|sponsored)$",),
             require_fully_visible=False,
             strike_price_ids=("tv_strike_through_price",),     # "3.299.000", tanpa "Rp"

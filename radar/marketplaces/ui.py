@@ -14,7 +14,8 @@ COMMON_UI: dict = {
 
     # ---------------------------------------------------------------- detail produk
     # Toko penjual: teks di dekat tombol "Kunjungi Toko".
-    "store_anchor": r"^(kunjungi toko|lihat toko|kunjungi|kunjungi merchant)$",
+    "store_anchor": r"^(kunjungi toko|lihat toko|kunjungi|kunjungi merchant|follow|ikuti)$",   # Tokopedia: "Follow"
+    "store_name_ids": [],   # resource-id nama toko di halaman produk (lebih andal dari tombol di sebelahnya)
     "store_ignore": [r"^aktif", r"online", r"pengikut", r"^\d", r"^(ikuti|chat|follow)", r"terakhir",
                      r"^(kota|kab\.?) ", r"produk$", r"penilaian", r"^(star|mall|official)"],
     "product_ignore": [r"^(beli|keranjang|chat|bagikan|favorit)", r"^(rincian|spesifikasi|deskripsi)", r"^pilih",
@@ -83,6 +84,7 @@ SHOPEE_UI: dict = {
     "review_rating_id": r"icon_star(\d)$",
     "review_ignore_ids": ["author_username"],
     "review_card_id": r"rating_card$",
+    "store_name_ids": ["labelShopUserName"],       # bagian toko ±1 layar di bawah judul ("NAMA TOKO" + "Kunjungi")
     # Model 5: varian tampil langsung di halaman produk sebagai deretan FOTO tanpa teks; namanya terbaca setelah
     # dipilih ("Warna: Navy"). Angka stok hanya ada di panel tombol Beli/Keranjang (tidak pernah dibuka).
     "variant_open": [],
@@ -91,6 +93,9 @@ SHOPEE_UI: dict = {
 TOKOPEDIA_UI: dict = {
     "search_url": "https://www.tokopedia.com/search?q={q}",
     "review_open": [{"pattern": r"^lihat semua", "near": r"(ulasan pembeli|ulasan|rating & ulasan)", "scrolls": 3}],
+    # Model 4: bagian toko di halaman produk tanpa teks (OCR), tombol "Follow" sering tak terbaca: nama toko = baris
+    # di atas lokasi toko bila di bawahnya ada ciri bagian toko (lihat parse_store_name)
+    "store_below_hint": r"(total barang|rating toko)",
     # Model 5: baris "6 Warna ›" membuka panel "Pilih varian" (chip bernama, "Jumlah: Stok tersedia"/"Sisa N",
     # varian kosong -> tombol "Stok Habis"). Teksnya sendiri yang diketuk: kontainernya juga memuat deretan foto.
     "variant_open": [{"pattern": r"^\d+\s+(warna|ukuran|varian|pilihan|model|tipe|motif|rasa|size)\b",
@@ -102,6 +107,7 @@ BLIBLI_UI: dict = {
     # logo "Flash sale" berupa gambar; teksnya hanya "Berakhir dalam" + hitung mundur di sebelahnya
     "flash_sale": r"(flash[ _]?sale|promo kilat|flash deals?|kejar diskon|serba kilat|^berakhir dalam$)",
     "review_open": [{"pattern": r"^(lihat semua|semua ulasan)", "near": r"(ulasan|review)", "scrolls": 3}],
+    "store_name_ids": ["tv_supplier_name"],        # tanpa tombol "Kunjungi"; hasil pencarian juga memuat nama toko
     # Model 5: chip varian bernama langsung di halaman produk ("Warna: graphite" + chip graphite/olive/...).
     "variant_open": [],
 }

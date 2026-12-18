@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from . import textparse as tp
+from .ocr import OCR_RESOURCE_ID
 from .uixml import Bounds, UiNode
 
 
@@ -86,12 +87,20 @@ def parse_product_page(root: UiNode, ui: dict[str, Any]) -> ProductInfo:
 
 
 def parse_store_name(root: UiNode, ui: dict[str, Any]) -> Optional[str]:
+    """Nama toko di halaman produk: lewat resource-id (`store_name_ids`), atau teks di kiri/atas tombol
+    "Kunjungi"/"Follow" (`store_anchor`)."""
+    ids = tuple(ui.get("store_name_ids") or ())
+    if ids:
+        for n in root.texts():
+            if n.resource_id and n.resource_id.endswith(ids):
+                name = " ".join(n.label.split())
+                if name:
+                    return name
     anchor_rx = ui.get("store_anchor")
-    if not anchor_rx:
-        return None
     ignore = ui.get("store_ignore") or []
-    for a in [n for n in root.texts() if re.search(anchor_rx, n.label, re.I)]:
-        band = [n for n in root.texts()
+    texts = root.texts()
+    for a in [n for n in texts if anchor_rx and re.search(anchor_rx, n.label, re.I)]:
+        band = [n for n in texts
                 if n is not a and n.bounds.bottom <= a.bounds.bottom + 30 and n.bounds.top >= a.bounds.top - 220
                 and n.bounds.left < a.bounds.left and not _any(ignore, n.label) and re.search(r"[A-Za-z]", n.label)
                 and not tp.is_price(n.label)]
@@ -99,8 +108,36 @@ def parse_store_name(root: UiNode, ui: dict[str, Any]) -> Optional[str]:
             # Nama toko biasanya sebaris dengan tombol "Kunjungi Toko": pilih yang paling dekat secara vertikal.
             ay = a.bounds.center[1]
             band.sort(key=lambda n: (abs(n.bounds.center[1] - ay), n.bounds.left))
-            return band[0].label
+            return _store_label(band[0])
+    hint = ui.get("store_below_hint")
+    if hint:
+        # Tokopedia: bagian toko tanpa teks (dibaca OCR) dan tombol "Follow"-nya sering tak terbaca. Nama toko =
+        # baris tepat di atas baris lokasi toko ("Kab. Tangerang (+1 lokasi)"), asalkan di bawahnya ada ciri
+        # bagian toko ("0 total barang", "Rating toko") supaya lokasi di kartu rekomendasi tidak ikut.
+        for loc in texts:
+            # OCR bisa menggabungkan baris lokasi + rating + jumlah barang jadi satu teks: cukup diawali lokasi
+            if not tp.LOCATION_PREFIX_RE.match(loc.label):
+                continue
+            if not (re.search(hint, loc.label, re.I) or any(
+                    re.search(hint, n.label, re.I) and 0 <= n.bounds.top - loc.bounds.bottom <= 120 for n in texts)):
+                continue
+            # kotak OCR bisa sedikit bertumpuk dengan baris di bawahnya (nama 738–787, lokasi 779–799); nama toko
+            # resmi menjorok ke kanan setelah lencana "Mall": cukup bertumpang tindih secara mendatar
+            above = [n for n in texts if n is not loc and -20 <= loc.bounds.top - n.bounds.bottom <= 40
+                     and n.bounds.top < loc.bounds.top - 10 and n.bounds.height >= 12
+                     and n.bounds.left < loc.bounds.right and n.bounds.right > loc.bounds.left
+                     and re.search(r"[A-Za-z]{2}", n.label) and not _any(ignore, n.label) and not tp.is_price(n.label)]
+            if above:
+                return _store_label(max(above, key=lambda n: n.bounds.bottom))
     return None
+
+
+def _store_label(n: UiNode) -> str:
+    """Nama toko apa adanya; dari OCR, buang sisa ikon toko yang ikut terbaca di depannya ("fal NAMA TOKO")."""
+    name = " ".join(n.label.replace("\ufffc", " ").split())
+    if n.resource_id == OCR_RESOURCE_ID:
+        name = re.sub(r"^[a-z]{1,3}\s+(?=[A-Z0-9])", "", name)
+    return name
 
 
 # ====================================================================== ulasan

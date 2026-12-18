@@ -63,11 +63,11 @@ def _rp(v: int) -> str:
 
 
 LABELS = {
-    "shopee": {"reviews_header": "Penilaian Produk", "store_btn": "Kunjungi Toko", "buy": ["Chat", "Masukkan Keranjang", "Beli Sekarang"],
+    "shopee": {"reviews_header": "Penilaian Produk", "buy": ["Chat", "Masukkan Keranjang", "Beli Sekarang"],
                "star": "{n} Bintang ({c})", "variant_prefix": "Variasi: "},
-    "tokopedia": {"reviews_header": "Ulasan Pembeli", "store_btn": "Kunjungi", "buy": ["Chat", "+ Keranjang", "Beli Langsung"],
+    "tokopedia": {"reviews_header": "Ulasan Pembeli", "buy": ["Chat", "+ Keranjang", "Beli Langsung"],
                   "star": "★ {n}", "variant_prefix": "Varian: "},
-    "blibli": {"reviews_header": "Ulasan", "store_btn": "Kunjungi toko", "buy": ["Chat", "+ Keranjang", "Beli sekarang"],
+    "blibli": {"reviews_header": "Ulasan", "buy": ["Chat", "+ Keranjang", "Beli sekarang"],
                "star": "{n} Bintang", "variant_prefix": "Varian: "},
 }
 
@@ -152,14 +152,10 @@ class FakeShop:
         if it.variants:
             top = {"shopee": self._shopee_photos, "tokopedia": self._toped_variant_row,
                    "blibli": self._blibli_chips}[self.mp](sv, it, s, y, top)
-        sv.children.append(N(TV, it.store, (200, y(top + 20), 700, y(top + 80))))
-        sv.children.append(N(TV, "Aktif 5 menit lalu", (200, y(top + 90), 700, y(top + 140))))
-        sv.children.append(self._button(self.L["store_btn"], (780, y(top + 20), 1040, y(top + 100)), None))
-        sv.children.append(N(TV, it.location, (200, y(top + 150), 700, y(top + 190))))
-        top += 230
         sv.children.append(N(TV, "Produk Lainnya dari Toko", (40, y(top), 700, y(top + 60))))
         sv.children.append(self._button("Lihat Semua", (780, y(top), 1040, y(top + 60)), None))
         rtop = 2500 if self.reviews_offscreen else top + 120
+        self._store_block(sv, it, y, max(rtop + 280, 2420))       # aplikasi asli: ±1 layar di bawah judul
         if self.mp == "shopee":
             # Shopee 3.87: "4.8 ★ Penilaian Produk (7)" tanpa tombol Lihat Semua; judulnya yang dibuka
             sv.children.append(N(TV, it.rating, (40, y(rtop), 110, y(rtop + 60))))
@@ -186,6 +182,22 @@ class FakeShop:
             # dan halaman di belakangnya tidak bisa disentuh
             self._hot = []
             root.children = [self._toped_panel(it, s)]
+
+    def _store_block(self, sv: N, it: FakeItem, y, top: int) -> None:
+        """Bagian toko di halaman produk, di bawah layar pertama seperti aplikasi asli (Des 2026):
+        Shopee nama (labelShopUserName) + "Kunjungi"; Tokopedia nama + "Kab./Kota ... (+1 lokasi)" + "N total barang"
+        + "Follow" (aslinya tanpa teks aksesibilitas: dibaca OCR); Blibli nama (tv_supplier_name), tanpa tombol."""
+        rid = {"shopee": "labelShopUserName", "blibli": "tv_supplier_name"}.get(self.mp, "")
+        sv.children.append(N(TV, it.store, (200, y(top + 20), 700, y(top + 80)), rid=rid))
+        if self.mp == "tokopedia":
+            sv.children += [N(TV, f"{it.location.title()} (+1 lokasi)", (200, y(top + 84), 700, y(top + 120))),
+                            N(TV, f"{it.rating} (120)", (200, y(top + 150), 400, y(top + 185))),
+                            N(TV, "12 total barang", (200, y(top + 200), 500, y(top + 235))),
+                            self._forbidden("Follow", (840, y(top + 40), 1040, y(top + 110)))]
+        else:
+            sv.children.append(N(TV, "Online 5 menit lalu", (200, y(top + 90), 700, y(top + 140))))
+            if self.mp == "shopee":
+                sv.children.append(self._button("Kunjungi", (840, y(top + 40), 1040, y(top + 110)), None))
 
     def _shopee_photos(self, sv: N, it: FakeItem, s: dict, y, top: int) -> int:
         """Shopee 3.87: "Warna" + deretan FOTO tanpa teks; memilih foto -> "Warna: Navy". ASUMSI (belum terlihat
@@ -426,6 +438,9 @@ class FakeShop:
                          (f"-{round(100 * (1 - it.price / it.original_price))}%" if it.original_price else None),
                          it.location)
         card = {"shopee": _shopee_card, "tokopedia": _toped_card, "blibli": _blibli_card}[self.mp](fp, x, top)
+        if self.mp == "blibli":    # hasil pencarian Blibli: nama toko resmi/flagship, penjual biasa hanya kotanya
+            seller = it.store if "official" in it.store.lower() else it.location.title()
+            card.children.append(N(TV, seller, (x + 70, top + 820, x + 460, top + 850), rid="tv_seller_info"))
         extras = (["Ad"] if it.ad else []) + ([it.badge] if it.badge else []) + it.tags
         for j, lab in enumerate(extras):
             card.children.append(N(TV, lab, (x + 10 + j * 120, top + 10, x + 120 + j * 120, top + 50)))

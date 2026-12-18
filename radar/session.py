@@ -33,7 +33,8 @@ log = logging.getLogger(__name__)
 
 # Tombol yang tidak boleh disentuh otomatis apa pun alasannya (transaksi / perubahan akun / kontak penjual).
 FORBIDDEN_TAP_PATTERNS = (
-    r"beli sekarang", r"^beli( langsung)?$", r"keranjang", r"checkout", r"^bayar", r"buat pesanan",
+    r"beli sekarang", r"^beli( langsung)?$", r"^beli dengan", r"keranjang", r"tambah ke (bag|tas)", r"checkout",
+    r"^bayar", r"buat pesanan",
     r"^klaim", r"^pakai$", r"^gunakan$", r"simpan voucher", r"^ikuti$", r"^follow$", r"^chat", r"^kirim",
     r"^daftar$", r"^masuk$", r"^log ?in$", r"^ingatkan saya$", r"^langganan", r"^beri ulasan", r"^laporkan",
 )
@@ -225,9 +226,10 @@ class BaseSession:
         """Berapa 'konten' terbaca di layar (dipakai deteksi login wall: ada konten = bukan halaman login)."""
         return len(cards)
 
-    def _read_screen(self) -> Screen:
+    def _read_screen(self, force_ocr: bool = False) -> Screen:
         """Baca layar tanpa menyimpan file dan tanpa menghitung kuota (juga dipakai selama menunggu halaman).
-        Untuk marketplace ber-OCR, teks dari screenshot disisipkan ke pohon UI."""
+        Untuk marketplace ber-OCR, teks dari screenshot disisipkan ke pohon UI (`force_ocr`: walau layarnya sudah
+        punya cukup teks, mis. bagian toko Tokopedia yang tanpa teks di halaman produk yang sebagian bertekst)."""
         # Jeda antar aksi/toko bisa lebih lama dari batas layar mati bila HP tidak dicas; layar mati
         # memberi dump kosong + screenshot hitam yang dikira FLAG_SECURE (henti otomatis + jeda 48 jam).
         # WAKEUP tidak berefek bila layar sudah menyala.
@@ -238,8 +240,10 @@ class BaseSession:
         except UiDumpError:
             root = None
         screen = Screen(xml, root)
-        if root is not None and self.ocr is not None and self.ocr_opts.needed(root):
+        if root is not None and self.ocr is not None and (force_ocr or self.ocr_opts.needed(root)):
             if not self.ocr.available():
+                if not self.ocr_opts.needed(root):
+                    return screen       # OCR tambahan (force_ocr) tidak tersedia: layarnya tetap punya teks
                 raise SoftSkip(f"teks layar {self.plugin.name} tidak diekspos ke aksesibilitas dan tesseract (OCR) "
                                f"belum terpasang (paket tesseract-ocr dan tesseract-ocr-ind)")
             screen.png = self.device.screencap()

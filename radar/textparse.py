@@ -105,10 +105,13 @@ def parse_reviews(text: str) -> Optional[int]:
 
 # ---------------------------------------------------------------- teks non-judul
 DISCOUNT_RE = re.compile(r"^-?\s*\d{1,2}\s*%(\s*off)?$", re.I)
+_PLACES = (r"kota|kab\.?|kabupaten|jakarta|bandung|surabaya|medan|semarang|yogyakarta|tangerang|bekasi|depok|bogor|"
+           r"malang|makassar|denpasar|palembang|batam|solo|surakarta|sidoarjo|cirebon|pekanbaru|balikpapan|pontianak|"
+           r"luar negeri|overseas")
+# awal teks berupa lokasi, walau diikuti teks lain (baris OCR yang tergabung: "Kab. Bekasi (+3 lokasi) 4.8 ...")
+LOCATION_PREFIX_RE = re.compile(rf"^({_PLACES})\b", re.I)
 LOCATION_RE = re.compile(
-    r"^(kota|kab\.?|kabupaten|jakarta|bandung|surabaya|medan|semarang|yogyakarta|tangerang|bekasi|depok|bogor|"
-    r"malang|makassar|denpasar|palembang|batam|solo|surakarta|sidoarjo|cirebon|pekanbaru|balikpapan|pontianak|"
-    r"luar negeri|overseas)\b[\w .,'-]{0,30}$",
+    rf"^({_PLACES})\b[\w .,'-]{{0,30}}$",
     re.I,
 )
 BADGE_WORDS = {

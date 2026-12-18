@@ -169,8 +169,9 @@ daily_page_cap = 40
 top_n = 40
 max_pages = 6
 max_detail_per_keyword = 5   # halaman detail hanya dibuka untuk listing yang mencurigakan
+detail_scrolls = 3           # gulir di halaman detail untuk mencari bagian toko (Shopee ±1, Tokopedia ±1–2)
 counterfeit_price_ratio = 0.6
-counterfeit_words = ["kw", "replika", "grade ori", "mirip ori", "ori china", "non ori", "tiruan"]
+counterfeit_words = ["kw", "replika", "grade ori", "mirip ori", "ori china", "non ori", "tiruan"]   # kata utuh
 
 [[jobs.brand.brands]]
 name = "Glowia"

@@ -111,7 +111,7 @@ def sections_brand(db, cfg: Config, since: dt.datetime, mp: Optional[str]) -> li
                 "official_under_map": "TOKO RESMI < MAP"}
     v = [{"jenis": kind_lab.get(r["kind"], r["kind"]), "marketplace": r["marketplace"], "brand": r["brand"],
           "title": r["title"], "price": _rp(r["price"]), "map": _rp(r["map_price"]),
-          "gap": "-" if r["gap_pct"] is None else f"{r['gap_pct']:.0f}%", "shop": r["shop_name"] or "(belum dibuka)",
+          "gap": "-" if r["gap_pct"] is None else f"{r['gap_pct']:.0f}%", "shop": r["shop_name"] or ("(tidak terbaca)" if r.get("evidence_detail") else "(belum dibuka)"),
           "loc": r["location"] or "-", "reason": r["reason"], "seen": r["seen"], "at": r["captured_at"][:16],
           "img": (r["evidence_search"], r["bounds"]), "detail": r["evidence_detail"] or "-"}
          for r in violations(db, since, mp)]
@@ -129,7 +129,8 @@ def sections_brand(db, cfg: Config, since: dt.datetime, mp: Optional[str]) -> li
                 "brand_temuan", image_key="img"),
         Section("Sensus penjual per merek", [("brand", "Merek"), ("shop", "Toko"), ("marketplace", "MP"),
                 ("loc", "Lokasi"), ("min", "Harga terendah"), ("listings", "Listing"), ("viol", "Pelanggaran")],
-                census, "Hanya toko yang halaman detailnya dibuka (listing yang mencurigakan).", "brand_penjual"),
+                census, "Hanya toko yang namanya terbaca: dari halaman detail listing yang mencurigakan, atau langsung "
+                         "dari kartu hasil pencarian (Blibli, toko resmi/flagship).", "brand_penjual"),
     ]
 
 
