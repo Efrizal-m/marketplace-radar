@@ -32,25 +32,29 @@ class Collector(BaseSession):
         self.max_pages = self.cfg.limits.max_pages_per_store or self.plugin.max_pages_per_store
 
     # kompatibel dengan kode lama
-    def observe(self, store, label, expect_cards=False, screenshot=None, xml=None):  # type: ignore[override]
-        obs: Observation = super().observe(store, label, expect_cards, screenshot, xml=xml)
+    def observe(self, store, label, expect_cards=False, screenshot=None, screen=None):  # type: ignore[override]
+        obs: Observation = super().observe(store, label, expect_cards, screenshot, screen=screen)
         return obs.root, obs.cards, obs.shot
 
     def navigate_to_newest(self, store: Store) -> None:
         steps = self.plugin.nav_steps
+        root = None                      # None = layar berubah sejak bacaan terakhir (atau belum dibaca)
         for i, step in enumerate(steps):
-            rest = steps[i:]
-            # Tunggu sampai salah satu tombol yang tersisa muncul. Kartu produk saja baru dianggap "siap" bila tidak
-            # ada langkah wajib lagi: tab Toko Shopee juga berisi kartu, padahal tab Produk belum diketuk.
-            need_button = any(not s.optional for s in rest)
-            xml = self.wait_ready(lambda root, cards, rest=rest, need_button=need_button:
-                                  any(find_by_text(root, s.pattern) for s in rest) or (bool(cards) and not need_button))
-            root, _, _ = self.observe(store, f"nav{i}", xml=xml)
-            if not self.tap_text(root, step.pattern):
-                if step.optional:
-                    continue
+            if root is None:
+                rest = steps[i:]
+                # Tunggu sampai salah satu tombol yang tersisa muncul. Kartu produk saja baru dianggap "siap" bila
+                # tidak ada langkah wajib lagi: tab Toko Shopee juga berisi kartu, padahal tab Produk belum diketuk.
+                need_button = any(not s.optional for s in rest)
+                screen = self.wait_ready(lambda r, cards, rest=rest, need_button=need_button:
+                                         any(find_by_text(r, s.pattern) for s in rest)
+                                         or (bool(cards) and not need_button))
+                root, _, _ = self.observe(store, f"nav{i}", screen=screen)
+            if self.tap_text(root, step.pattern):
+                root = None              # layar berpindah: langkah berikutnya membaca ulang
+            elif not step.optional:
                 raise NavigationError(f"Tidak menemukan '{step.pattern}' ({step.note}). "
                                       f"Lihat XML mentah lalu sesuaikan nav_steps di config.")
+            # langkah opsional yang tidak ada: layar tidak berubah, bacaan yang sama dipakai untuk langkah berikutnya
 
     def collect_store(self, store: Store) -> StoreResult:
         res = StoreResult(store=store)
@@ -66,8 +70,8 @@ class Collector(BaseSession):
         for page in range(1, self.max_pages + 1):
             try:
                 # daftar Terbaru dimuat ulang setelah tap: tunggu kartunya (layar berikutnya sudah termuat saat scroll)
-                xml = self.wait_ready(lambda root, cards: bool(cards)) if page == 1 else None
-                root, cards, shot = self.observe(store, f"p{page}", expect_cards=True, xml=xml)
+                screen = self.wait_ready(lambda r, cards: bool(cards)) if page == 1 else None
+                root, cards, shot = self.observe(store, f"p{page}", expect_cards=True, screen=screen)
             except QuotaReached as e:
                 quota_hit = e      # simpan yang sudah terbaca, lalu hentikan run
                 break

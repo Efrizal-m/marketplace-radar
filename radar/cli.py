@@ -5,6 +5,7 @@ import argparse
 import datetime as dt
 import logging
 import os
+import re
 import subprocess
 import sys
 
@@ -13,11 +14,12 @@ from .collector import Collector
 from .config import Config, load_config
 from .guardrails import Notifier, Pacer
 from .marketplaces import REGISTRY, get_plugin
+from .ocr import TesseractOcr, apply_ocr, default_breaker
 from .report import format_table, render_html, to_json, write_csv
 from .scoring import compute_scores
 from .storage import Storage, utcnow
 from .lock import DeviceBusy, device_lock, lock_path
-from .uixml import UiDumpError, parse_dump
+from .uixml import UiDumpError, parse_dump, to_xml
 
 
 def _cfg(args) -> Config:
@@ -82,6 +84,13 @@ def cmd_doctor(args) -> int:
         ok &= inst
         print(f"{mp:10} : app {p.package} {'terpasang' if inst else 'BELUM TERPASANG'}; "
               f"{len(cfg.stores_for(mp))} toko di config")
+        o = p.ocr_options
+        if o.enabled:
+            eng = TesseractOcr.from_options(o.engine)
+            ver = eng.version() if eng.available() else None
+            ok &= ver is not None
+            print(f"{'':10}   OCR ({o.mode}): " + (f"{ver}, bahasa {eng.lang}" if ver else
+                  "tesseract BELUM TERPASANG (paket tesseract-ocr + tesseract-ocr-ind)"))
     db = Storage(cfg.storage.db_url)
     c = Collector(cfg, dev, db, get_plugin(mps[0], cfg.marketplaces.get(mps[0])),
                   Pacer(cfg.pacing), device_name=cfg.device.serial or "default")
@@ -210,7 +219,7 @@ def cmd_capture(args) -> int:
         f.write(dev.screencap())
     print(f"Tersimpan: {base}.xml dan {base}.png")
     if args.marketplace:
-        args.file = base + ".xml"
+        args.file, args.png = base + ".xml", base + ".png"
         return cmd_parse_xml(args)
     return 0
 
@@ -226,6 +235,19 @@ def cmd_parse_xml(args) -> int:
     except UiDumpError as e:
         print(f"XML tidak valid: {e}")
         return 2
+    png = getattr(args, "png", None)
+    o = plugin.ocr_options
+    if png and o.enabled and o.needed(root):
+        # teks tidak diekspos ke aksesibilitas (Tokopedia 45.x): baca dari screenshot, simpan pohon + teks OCR
+        eng = TesseractOcr.from_options(o.engine)
+        with open(png, "rb") as f:
+            n = apply_ocr(root, f.read(), eng, o, default_breaker(plugin.card_rules.ignore_patterns))
+        out = re.sub(r"\.xml$", "", args.file) + "_ocr.xml"
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(to_xml(root))
+        print(f"OCR: {n} node teks dari {png} -> {out}")
+    elif o.enabled and o.needed(root):
+        print("Layar ini tanpa teks aksesibilitas: tambahkan --png <screenshot> untuk membacanya dengan OCR.")
     cards = CardExtractor(plugin.card_rules).extract(root)
     state, detail = plugin.detector().classify(root, len(cards))
     print(f"Status layar: {state.value} {detail}")
@@ -456,6 +478,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     px = sub.add_parser("parse-xml", help="uji parser pada file XML uiautomator")
     px.add_argument("file")
+    px.add_argument("--png", help="screenshot layar yang sama: dibaca dengan OCR bila XML tanpa teks (Tokopedia)")
     px.add_argument("-m", "--marketplace", choices=list(REGISTRY), default="shopee")
     px.add_argument("--page", choices=["product", "reviews", "variants", "offers"],
                     help="uji parser model lain (halaman produk, ulasan, panel varian, voucher toko)")

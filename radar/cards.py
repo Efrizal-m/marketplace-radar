@@ -159,20 +159,23 @@ class CardExtractor:
             lab = n.label
             if n is titles[0] or n is title_node or lab == title_node.label:
                 continue
-            if any(rx.search(lab) for rx in self._ignore):
-                continue
-            if card.sold is None:
-                card.sold = tp.parse_sold(lab)
-            if card.rating is None and not tp.is_price(lab):
-                card.rating = tp.parse_rating(lab)
-            if card.reviews is None:
-                card.reviews = tp.parse_reviews(lab)
-            if card.location is None and tp.LOCATION_RE.match(lab):
-                card.location = lab
+            # teks yang diabaikan (mis. "4.8 Penilaian Toko" = rating TOKO) tidak dibaca sebagai terjual/rating/
+            # ulasan/lokasi, tetapi tetap boleh tercatat sebagai lencana
+            if not any(rx.search(lab) for rx in self._ignore):
+                if card.sold is None:
+                    card.sold = tp.parse_sold(lab)
+                if card.rating is None and not tp.is_price(lab):
+                    card.rating = tp.parse_rating(lab)
+                if card.reviews is None:
+                    card.reviews = tp.parse_reviews(lab)
+                if card.location is None and tp.LOCATION_RE.match(lab):
+                    card.location = lab
             if any(rx.match(lab) for rx in self._ad):
                 card.is_ad = True
-            if lab.lower() in tp.BADGE_WORDS:
-                card.badges.append(lab)
+            # baris lencana hasil OCR bisa berisi beberapa lencana: "Bisa COD | Lebih hemat s.d. 8%"
+            for part in re.split(r"\s*\|\s*", lab):
+                if part.lower() in tp.BADGE_WORDS:
+                    card.badges.append(part)
         return card
 
 

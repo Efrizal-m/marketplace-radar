@@ -50,6 +50,13 @@ class MarketplacePlugin:
     # Selector halaman lain (pencarian, detail produk, ulasan, varian, promo) untuk model 1, 2, 4, 5, 6.
     # Default ada di ui.py; per marketplace & config hanya menimpa kunci yang berbeda.
     ui: dict[str, Any] = field(default_factory=dict)
+    # OCR untuk aplikasi yang tidak mengekspos teks ke aksesibilitas (lihat radar/ocr.py). {} / enabled=false = mati.
+    ocr: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def ocr_options(self):
+        from ..ocr import OcrOptions
+        return OcrOptions.from_dict(self.ocr)
 
     def ui_get(self, key: str) -> Any:
         from .ui import COMMON_UI
@@ -104,6 +111,8 @@ class MarketplacePlugin:
             p.card_rules = replace(self.card_rules, **kw)
         if overrides.get("ui"):
             p.ui = {**self.ui, **overrides["ui"]}
+        if "ocr" in overrides:
+            p.ocr = {**self.ocr, **(overrides["ocr"] or {})}
         extra = overrides.get("screen_patterns")
         if extra:
             p.extra_patterns = {ScreenState(k): list(v) for k, v in extra.items()}

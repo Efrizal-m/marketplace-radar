@@ -35,7 +35,7 @@ Pengendali (laptop / VPS)
 
 ## 1. Status prototype: apa yang sudah teruji dan apa yang harus kamu cek
 
-**Sudah teruji otomatis (123 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
+**Sudah teruji otomatis (130 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
 
 - Navigasi: buka link toko → tab *Produk* → urutan *Terbaru* (Tokopedia/Blibli lewat *Urutkan* → *Terbaru* → *Terapkan*).
   Halaman yang lambat termuat ditunggu (layar dibaca ulang sampai tombol/kartu muncul, maks. 30 detik) tanpa
@@ -96,6 +96,8 @@ docs/                  contoh_laporan.html (model 3) dan contoh_<model>.html (mo
 ### 3.1 Kebutuhan
 - **Python 3.11+** (inti radar hanya memakai pustaka standar). Paket di `requirements.txt` opsional tapi disarankan:
   Pillow (gambar kartu, deteksi layar hitam) dan **uiautomator2** (membaca layar yang tidak pernah diam, lihat 4.1).
+- **Tesseract OCR** untuk Tokopedia (lihat 4.2): `sudo apt install tesseract-ocr tesseract-ocr-ind`. Image Docker
+  radar sudah memuatnya.
 - **Android platform-tools** (`adb`): unduh dari situs Android Developers, lalu tambahkan foldernya ke PATH.
   Linux: `sudo apt install adb`; macOS: `brew install android-platform-tools`.
 - **HP Android cadangan** (laporan menyarankan HP khusus, bukan HP utama) dengan aplikasi Shopee, Tokopedia, Blibli terpasang.
@@ -193,8 +195,28 @@ Hasil uji HP asli (Infinix SMART 10, Android 15, 18 Des 2026):
   sudah ditangani di aturan kartu Shopee (`title_strip_patterns`, `ignore_patterns`).
 - **Tokopedia 45.4**: halaman toko terbuka langsung di tab Produk, tetapi **teks kartu, tab, dan tombol urutan tidak
   diekspos ke aksesibilitas sama sekali** (node kosong; hanya `product cover image`, `add to cart button`), baik
-  lewat `uiautomator dump` maupun uiautomator2, juga bila aksesibilitas aktif sebelum aplikasi dibuka. Tokopedia
-  belum bisa dibaca radar; butuh pembaca berbasis screenshot (OCR).
+  lewat `uiautomator dump` maupun uiautomator2, juga bila aksesibilitas aktif sebelum aplikasi dibuka. Karena itu
+  Tokopedia dibaca dengan **OCR** (4.2): Produk → Terbaru → 3 layar, ±11 produk, ±80 detik dan ±7 mAh per toko.
+
+### 4.2 OCR untuk Tokopedia (`[marketplaces.tokopedia.ocr]`)
+Bila dump layar nyaris tanpa teks (`mode = "auto"`: < 3 node bertext dan < 5% dari semua node), radar mengambil
+screenshot dan membacanya dengan **Tesseract** di VPS/laptop (bukan di HP):
+1. kotak gambar dari pohon UI (foto produk, ikon) ditutup putih dulu, supaya teks di dalam foto tidak ikut terbaca;
+2. Tesseract (`--psm 11`, bahasa `ind+eng`, 1 thread) membaca kata + kotaknya; baris dengan kepercayaan rata-rata
+   < 60 dibuang (sisa gambar, baris terpotong di tepi layar);
+3. perbaikan kecil per marketplace (`fixups`), mis. `Rp8.000z` → `Rp8.000` (ikon di sebelah harga terbaca `z`);
+4. judul 2 baris digabung lagi; baris harga, terjual, rating, dan lencana tidak ikut digabung;
+5. tiap baris jadi node teks di kotak terdalam yang memuatnya (kartu, tab, baris urutan), lalu navigasi, pengaman
+   (CAPTCHA/login), dan parser kartu bekerja seperti biasa.
+
+Yang perlu diketahui:
+- **Harga coret tidak dibaca**: garis coretnya membuat OCR salah baca (`Rp450-000`, `Rp9-909`), jadi baris itu
+  ditolak; harga akhir, angka terjual (`13 terjual`, `96,5 rb terjual online`), dan rating terbaca.
+- **Judul terpotong** sesuai tampilan (2 baris, diakhiri `...`). Produk dikenali dari judul terpotong itu.
+- Biaya: ±2–3 detik CPU (1 core) per layar, ±6 layar per toko. Screenshot tidak dikirim ke mana pun.
+- Setiap layar ber-OCR menyimpan `run<id>_<label>_ocr.xml` (pohon + teks OCR) di samping XML/PNG mentah. Untuk
+  menyetel tanpa HP: `python -m radar parse-xml run5_p1.xml --png run5_p1.png -m tokopedia`.
+- `mode = "always"` selalu memakai OCR (run batal bila tesseract tidak ada), `"off"` mematikannya.
 
 ---
 
@@ -324,6 +346,7 @@ Jangan membuka port 8080/5555 di firewall VPS (`sudo ufw deny 5555; sudo ufw den
 | `Device tidak siap` | kabel/USB debugging belum diizinkan; di VPS: `adb connect` ulang, cek Tailscale, ulangi `adb tcpip 5555` setelah HP reboot |
 | `layar tidak terbaca padahal tidak hitam` | halaman belum termuat setelah `load_timeout_s`, atau `uiautomator dump` gagal: lihat PNG `_dumpfail`; pasang uiautomator2 (4.1), matikan animasi di Opsi pengembang |
 | `could not get idle state` (log) | layar tidak pernah diam (video Live, hitung mundur): pakai uiautomator2 (4.1) |
+| `... tesseract (OCR) belum terpasang` | layar Tokopedia tanpa teks aksesibilitas: pasang `tesseract-ocr` + `tesseract-ocr-ind` (4.2) |
 | `Tidak menemukan '^Terbaru$'` | teks tombol berbeda: `capture` lalu sesuaikan `nav_steps` |
 | `tidak ada kartu produk terbaca` | struktur kartu berbeda: `capture` + `parse-xml`, sesuaikan `card_rules` |
 | `Masih masa jeda setelah 'captcha'` | buka HP, cek aplikasi normal kembali, lalu `collect --force` |

@@ -66,6 +66,11 @@ telegram_chat_env = "RADAR_TG_CHAT"
 # min_title_len = 12
 # ignore_patterns = ["^voucher", "pengikut"]
 
+# [marketplaces.tokopedia.ocr]  # Tokopedia 45.x tidak mengekspos teks ke aksesibilitas: dibaca OCR (README 4.2)
+# mode = "auto"                 # "auto" = OCR bila layar tanpa teks | "always" | "off"
+# lang = "ind+eng"
+# min_conf = 60                 # baris OCR dengan kepercayaan rata-rata di bawah ini dibuang
+
 # [marketplaces.tokopedia]
 # nav_steps = [
 #   { pattern = "^Produk$", optional = true },

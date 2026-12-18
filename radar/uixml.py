@@ -148,3 +148,30 @@ def find_clickable_by_text(root: UiNode, pattern: str) -> Optional[UiNode]:
                 return anc
         return n
     return None
+
+
+def to_xml(root: UiNode) -> str:
+    """Pohon UiNode -> XML bergaya uiautomator yang bisa dibaca lagi parse_dump() (mis. setelah teks OCR disisipkan,
+    supaya `radar parse-xml` bisa diulang tanpa HP dan tanpa OCR)."""
+    from xml.sax.saxutils import quoteattr
+    out = ["<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>", '<hierarchy rotation="0">']
+
+    def emit(n: UiNode, idx: int, depth: int) -> None:
+        attrs = (f'index="{idx}" text={quoteattr(n.text)} resource-id={quoteattr(n.resource_id)} '
+                 f'class={quoteattr(n.cls)} package={quoteattr(n.package)} content-desc={quoteattr(n.content_desc)} '
+                 f'clickable="{str(n.clickable).lower()}" enabled="{str(n.enabled).lower()}" '
+                 f'scrollable="{str(n.scrollable).lower()}" selected="{str(n.selected).lower()}" '
+                 f'bounds="{n.bounds.as_str()}"')
+        pad = "  " * depth
+        if not n.children:
+            out.append(f"{pad}<node {attrs} />")
+            return
+        out.append(f"{pad}<node {attrs}>")
+        for i, c in enumerate(n.children):
+            emit(c, i, depth + 1)
+        out.append(f"{pad}</node>")
+
+    for i, c in enumerate(root.children if root.cls == "hierarchy" else [root]):
+        emit(c, i, 1)
+    out.append("</hierarchy>")
+    return "\n".join(out)

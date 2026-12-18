@@ -25,8 +25,9 @@ from .cards import CardExtractor, ProductCard
 from .config import Config
 from .guardrails import HARD_STOP, Detector, Notifier, Pacer, ScreenState, png_looks_blank
 from .marketplaces import MarketplacePlugin, NavigationError, NavStep
+from .ocr import OcrEngine, OcrError, TesseractOcr, apply_ocr, default_breaker
 from .storage import Storage, utcnow
-from .uixml import UiDumpError, UiNode, find_by_text, parse_dump
+from .uixml import UiDumpError, UiNode, find_by_text, parse_dump, to_xml
 
 log = logging.getLogger(__name__)
 
@@ -104,13 +105,23 @@ class Observation:
     shot: Optional[str]
 
 
+@dataclass
+class Screen:
+    """Satu bacaan layar: XML dump, pohonnya (sudah berisi teks OCR bila marketplace memakai OCR), dan screenshot
+    yang diambil untuk OCR (dipakai ulang saat menyimpan data mentah, agar tidak diambil dua kali)."""
+    xml: str
+    root: Optional[UiNode]
+    png: Optional[bytes] = None
+    ocr_nodes: int = 0
+
+
 class BaseSession:
     job = "radar"                          # nama model (kolom runs.job, subfolder data mentah)
     target_noun = "target"
 
     def __init__(self, cfg: Config, device: Device, storage: Storage, plugin: MarketplacePlugin,
                  pacer: Pacer, notifier: Optional[Notifier] = None, device_name: str = "device",
-                 clock: Callable[[], dt.datetime] = utcnow):
+                 clock: Callable[[], dt.datetime] = utcnow, ocr: Optional[OcrEngine] = None):
         self.cfg = cfg
         self.device = device
         self.db = storage
@@ -124,6 +135,12 @@ class BaseSession:
         self.screenshots_enabled = cfg.storage.save_screenshots
         self.run_id: Optional[int] = None
         self.pages = 0
+        # OCR hanya untuk marketplace yang teksnya tidak diekspos ke aksesibilitas (plugin.ocr, lihat radar/ocr.py)
+        self.ocr_opts = plugin.ocr_options
+        self.ocr: Optional[OcrEngine] = None
+        if self.ocr_opts.enabled:
+            self.ocr = ocr if ocr is not None else TesseractOcr.from_options(self.ocr_opts.engine)
+            self._ocr_breaker = default_breaker(plugin.card_rules.ignore_patterns)
 
     # ------------------------------------------------------------ setelan per model
     @property
@@ -167,6 +184,9 @@ class BaseSession:
         q = self._quota_reason()
         if q:
             return q
+        if self.ocr is not None and self.ocr_opts.mode == "always" and not self.ocr.available():
+            return (f"{self.plugin.name} dibaca dengan OCR, tetapi tesseract belum terpasang "
+                    f"(paket tesseract-ocr dan tesseract-ocr-ind; image Docker radar sudah memuatnya).")
         try:
             if not self.device.is_installed(self.plugin.package):
                 return f"Aplikasi {self.plugin.package} belum terpasang di HP."
@@ -205,23 +225,36 @@ class BaseSession:
         """Berapa 'konten' terbaca di layar (dipakai deteksi login wall: ada konten = bukan halaman login)."""
         return len(cards)
 
-    def _peek(self) -> tuple[str, Optional[UiNode]]:
-        """Baca layar tanpa menyimpan file dan tanpa menghitung kuota (dipakai selama menunggu halaman)."""
+    def _read_screen(self) -> Screen:
+        """Baca layar tanpa menyimpan file dan tanpa menghitung kuota (juga dipakai selama menunggu halaman).
+        Untuk marketplace ber-OCR, teks dari screenshot disisipkan ke pohon UI."""
         # Jeda antar aksi/toko bisa lebih lama dari batas layar mati bila HP tidak dicas; layar mati
         # memberi dump kosong + screenshot hitam yang dikira FLAG_SECURE (henti otomatis + jeda 48 jam).
         # WAKEUP tidak berefek bila layar sudah menyala.
         self.device.wake()
         xml = self.device.dump_ui()
         try:
-            return xml, (parse_dump(xml) if xml else None)
+            root = parse_dump(xml) if xml else None
         except UiDumpError:
-            return xml, None
+            root = None
+        screen = Screen(xml, root)
+        if root is not None and self.ocr is not None and self.ocr_opts.needed(root):
+            if not self.ocr.available():
+                raise SoftSkip(f"teks layar {self.plugin.name} tidak diekspos ke aksesibilitas dan tesseract (OCR) "
+                               f"belum terpasang (paket tesseract-ocr dan tesseract-ocr-ind)")
+            screen.png = self.device.screencap()
+            if screen.png and png_looks_blank(screen.png) is not True:
+                try:
+                    screen.ocr_nodes = apply_ocr(root, screen.png, self.ocr, self.ocr_opts, self._ocr_breaker)
+                except OcrError as e:
+                    log.warning("OCR gagal: %s", e)
+        return screen
 
     def wait_ready(self, ready: Callable[[UiNode, list[ProductCard]], bool],
-                   timeout_s: Optional[float] = None) -> Optional[str]:
+                   timeout_s: Optional[float] = None) -> Optional[Screen]:
         """Baca ulang layar sampai `ready(root, kartu)` terpenuhi, atau sampai tampil layar yang harus ditangani
-        observe() (CAPTCHA, login, peringatan akun, toko tidak ada, galat jaringan). Kembalikan XML terakhir
-        untuk observe(xml=...); None bila menunggu dimatikan ([pacing] load_timeout_s = 0) atau kuota habis.
+        observe() (CAPTCHA, login, peringatan akun, toko tidak ada, galat jaringan). Kembalikan bacaan terakhir
+        untuk observe(screen=...); None bila menunggu dimatikan ([pacing] load_timeout_s = 0) atau kuota habis.
 
         HP murah butuh 10–16 detik memuat halaman toko, lebih lama dari jeda antar aksi (2,5–7 detik): tanpa
         menunggu, yang terbaca masih spinner/kerangka kosong. Bacaan selama menunggu tidak dihitung ke kuota
@@ -231,40 +264,42 @@ class BaseSession:
             return None
         poll = max(0.5, self.cfg.pacing.load_poll_s)
         deadline = time.monotonic() + timeout
-        xml = ""
+        screen: Optional[Screen] = None
         # batas jumlah baca juga (selain jam), supaya test dengan jeda palsu tetap selesai
         for _ in range(math.ceil(timeout / poll) + 1):
-            xml, root = self._peek()
+            screen = self._read_screen()
+            root = screen.root
             if root is not None:
                 cards = self.extractor.extract(root)
                 state, _ = self.detector.classify(root, self.content_count(root, cards))
                 if (state in HARD_STOP and state != ScreenState.BLANK) or \
                         state in (ScreenState.NOT_FOUND, ScreenState.NETWORK_ERROR):
-                    return xml                      # jangan terus membaca layar CAPTCHA / login / galat
+                    return screen                   # jangan terus membaca layar CAPTCHA / login / galat
                 if state == ScreenState.OK and ready(root, cards):
-                    return xml
+                    return screen
             if time.monotonic() >= deadline:
                 break
             self.pacer.sleep(poll)
         log.info("Halaman belum siap setelah menunggu %.0f detik; dibaca apa adanya.", timeout)
-        return xml
+        return screen
 
     def observe(self, target, label: str, expect_cards: bool = False, screenshot: Optional[bool] = None,
-                xml: Optional[str] = None) -> Observation:
-        """Baca layar (atau pakai `xml` dari wait_ready), hitung 1 halaman, simpan data mentah, cek pengaman."""
+                screen: Optional[Screen] = None) -> Observation:
+        """Baca layar (atau pakai `screen` dari wait_ready), hitung 1 halaman, simpan data mentah, cek pengaman."""
         q = self._quota_reason()
         if q:
             raise QuotaReached(f"{q} (berhenti di {target.key})")
-        if xml is None:
-            xml, _ = self._peek()
+        if screen is None:
+            screen = self._read_screen()
         self._count_page()
+        xml, root = screen.xml, screen.root
         if self.cfg.storage.save_xml and xml:
             with open(self._raw_path(target, label, "xml"), "w", encoding="utf-8") as f:
                 f.write(xml)
-        try:
-            root: Optional[UiNode] = parse_dump(xml)
-        except UiDumpError:
-            root = None
+            if screen.ocr_nodes and root is not None:
+                # pohon + teks OCR: `radar parse-xml run<id>_<label>_ocr.xml -m <mp>` bisa diulang tanpa HP/OCR
+                with open(self._raw_path(target, label + "_ocr", "xml"), "w", encoding="utf-8") as f:
+                    f.write(to_xml(root))
         cards = self.extractor.extract(root) if root is not None else []
         n_content = self.content_count(root, cards) if root is not None else 0
         state, detail = self.detector.classify(root, n_content)
@@ -272,7 +307,7 @@ class BaseSession:
         if state == ScreenState.BLANK:
             # Bedakan layar hitam sungguhan (FLAG_SECURE/HP mati) dari halaman yang belum termuat (spinner tanpa
             # teks) atau uiautomator yang gagal membaca: bila screenshot jelas tidak hitam, target ini dilewati saja.
-            png = self.device.screencap()
+            png = screen.png if screen.png is not None else self.device.screencap()
             if png and png_looks_blank(png) is False:
                 shot_path = self._raw_path(target, label + "_dumpfail", "png")
                 with open(shot_path, "wb") as f:
@@ -281,7 +316,7 @@ class BaseSession:
                                "gagal membaca); lihat PNG mentah")
         want_shot = self.screenshots_enabled if screenshot is None else (screenshot and self.screenshots_enabled)
         if want_shot and state != ScreenState.BLANK:
-            png = self.device.screencap()
+            png = screen.png if screen.png is not None else self.device.screencap()
             blank = png_looks_blank(png)
             if blank and expect_cards and n_content:
                 # XML terbaca tapi screenshot hitam: aplikasi memasang FLAG_SECURE. Data tetap dari XML.
