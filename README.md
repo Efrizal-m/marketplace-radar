@@ -35,7 +35,7 @@ Pengendali (laptop / VPS)
 
 ## 1. Status prototype: apa yang sudah teruji dan apa yang harus kamu cek
 
-**Sudah teruji otomatis (135 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
+**Sudah teruji otomatis (137 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
 
 - Navigasi: buka link toko → tab *Produk* → urutan *Terbaru* (Tokopedia/Blibli lewat *Urutkan* → *Terbaru* → *Terapkan*).
   Halaman yang lambat termuat ditunggu (layar dibaca ulang sampai tombol/kartu muncul, maks. 30 detik) tanpa
@@ -494,7 +494,20 @@ my_brands = ["Glowia"]
 Glowia = ["glowia"]
 Somethinc = ["somethinc"]
 ```
-- Tidak ada tap sama sekali: hasil pencarian dibuka lewat link pencarian lalu digulir.
+- Tidak ada tap sama sekali: hasil pencarian dibuka lewat link pencarian lalu digulir. Halaman pertama ditunggu sampai
+  kartu termuat (sama dengan model 3).
+- **Uji HP asli (18 Des 2026, kata kunci uji "tas ransel")**: 12 hasil teratas terbaca di ketiga marketplace,
+  ±40 detik per kata kunci per marketplace, lengkap dengan posisi, judul, merek (dari alias), harga, terjual, rating.
+  - Shopee: label kartu "Garansi Harga Terbaik" (`itemCardLabel`) diabaikan; awalan judul `!!` (lencana Mall/ORI)
+    dibuang; banner iklan toko di paling atas (berlabel "Ad") bukan produk dan tidak dihitung.
+  - Tokopedia: kartu hasil pencarian tanpa teks aksesibilitas → OCR (skala 2×, ambang 200 untuk teks abu-abu kecil).
+    Harga akhir dan harga coret satu baris → diambil harga pertama; judul = teks ≤ 220 px di atas harga
+    (`title_max_gap`), jadi tulisan di dalam foto dan nama toko di bawah harga tidak ikut; lencana "Power Shop" dibuang.
+    Angka terjual/rating sesekali salah baca (mis. 4,8 terbaca 4,0).
+  - Blibli: judul hanya dari `tv_product_name`; "4,8 rating seller" (rating toko) diabaikan.
+  - **Iklan belum terbukti**: di 12 teratas "tas ransel" tidak ada kartu produk berlabel iklan di ketiga aplikasi
+    (hanya banner toko Shopee). Deteksi iklan memakai teks "Ad"/"Iklan"/"TopAds"/"Sponsored" pada kartu; cek ulang
+    dengan kata kunci sungguhan (lihat `run<id>_search_p*.png`).
 - Jadwal bawaan: 09:00, 13:00, 20:00 WIB. Kata kunci yang paling lama tidak dibaca didahulukan.
 
 ### 11.4 Model 4 — Brand Protection & MAP Monitoring (`radar brand`)

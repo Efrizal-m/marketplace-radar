@@ -36,7 +36,11 @@ def plugin() -> MarketplacePlugin:
                              # aplikasi Des 2026: cicilan "mulai Rp135 rb/bln", lokasi gudang, kartu flash sale
                              # (hanya harga + "Beli sekarang") dan judul hitung mundurnya
                              r"^mulai rp", r"^gudang ", r"^beli sekarang$", r"^berakhir dalam",
-                             r"^semua produk$", r"^tambah alamat"),           # judul bagian / ajakan isi alamat
+                             r"^semua produk$", r"^tambah alamat",            # judul bagian / ajakan isi alamat
+                             r"rating seller"),                               # hasil pencarian: rating TOKO
+            # semua teks kartu Blibli punya resource-id; judul produk selalu tv_product_name (hasil pencarian juga
+            # memuat "Diskon maks. 15rb", nama toko, dsb. yang panjangnya mirip judul)
+            title_resource_ids=("tv_product_name",),
             ad_patterns=(r"^(ad|ads|iklan|sponsored)$",),
             require_fully_visible=False,
             strike_price_ids=("tv_strike_through_price",),     # "3.299.000", tanpa "Rp"

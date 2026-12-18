@@ -43,6 +43,10 @@ class CardRules:
     ignore_patterns: tuple[str, ...] = ()
     title_strip_patterns: tuple[str, ...] = ()     # regex yang dibuang dari judul (mis. sisa lencana "Star+")
     strike_price_ids: tuple[str, ...] = ()         # resource-id harga coret yang ditulis tanpa "Rp" (Blibli)
+    ignore_resource_ids: tuple[str, ...] = ()      # resource-id label kartu yang bukan judul (Shopee itemCardLabel)
+    # Judul hanya teks yang berada DI ATAS harga, paling jauh sekian piksel (None = tidak dibatasi). Untuk kartu hasil
+    # OCR (Tokopedia): tulisan di dalam foto produk (jauh di atas harga) dan nama toko/promo (di bawah harga) bukan judul.
+    title_max_gap: Optional[int] = None
     ad_patterns: tuple[str, ...] = (r"^(ad|ads|iklan)$",)
     min_card_height: int = 120
     viewport_top: int = 0                           # abaikan kartu di atas garis ini (header/tab)
@@ -92,16 +96,29 @@ class CardExtractor:
         return title.strip()
 
     # -------------------------------------------------------------- helpers
+    def _ignored(self, n: UiNode) -> bool:
+        if n.resource_id and any(n.resource_id.endswith(r) for r in self.rules.ignore_resource_ids):
+            return True
+        return any(rx.search(n.label) for rx in self._ignore)
+
     def _is_title(self, n: UiNode) -> bool:
         if self.rules.title_resource_ids and n.resource_id:
             return any(n.resource_id.endswith(r) for r in self.rules.title_resource_ids)
         lab = n.label
-        if any(rx.search(lab) for rx in self._ignore):
+        if self._ignored(n):
             return False
         return tp.is_title_like(lab, self.rules.min_title_len)
 
     def _titles(self, node: UiNode) -> list[UiNode]:
-        return [n for n in node.walk() if n.label and self._is_title(n)]
+        cands = [n for n in node.walk() if n.label and self._is_title(n)]
+        gap = self.rules.title_max_gap
+        if gap is None or not cands:
+            return cands
+        prices = [n for n in node.walk() if n.label and tp.parse_price(n.label) is not None]
+        if not prices:
+            return cands
+        return [t for t in cands
+                if any(t.bounds.bottom <= p.bounds.top + 8 and p.bounds.top - t.bounds.bottom <= gap for p in prices)]
 
     def _qualifies(self, node: UiNode) -> bool:
         titles = self._titles(node)
@@ -145,7 +162,8 @@ class CardExtractor:
 
     def _build(self, container: UiNode) -> Optional[ProductCard]:
         texts = container.texts()
-        titles = [n for n in texts if self._is_title(n)]
+        allowed = {id(n) for n in self._titles(container)}
+        titles = [n for n in texts if id(n) in allowed]
         if not titles:
             return None
         title_node = max(titles, key=lambda n: len(n.label))
@@ -168,7 +186,7 @@ class CardExtractor:
                 continue
             # teks yang diabaikan (mis. "4.8 Penilaian Toko" = rating TOKO) tidak dibaca sebagai terjual/rating/
             # ulasan/lokasi, tetapi tetap boleh tercatat sebagai lencana
-            if not any(rx.search(lab) for rx in self._ignore):
+            if not self._ignored(n):
                 if card.sold is None:
                     card.sold = tp.parse_sold(lab)
                 if card.rating is None and not tp.is_price(lab):

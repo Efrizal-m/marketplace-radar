@@ -31,7 +31,9 @@ def collect_search(sess: BaseSession, target: Target, keyword: str, top_n: int =
     seen: set[tuple[str, bool]] = set()
     organic = 0
     for page in range(max_pages):
-        obs = sess.observe(target, f"search_p{page}", expect_cards=True)
+        # halaman 1: tunggu hasil pencarian termuat (HP murah butuh beberapa detik; Tokopedia dibaca lewat OCR)
+        screen = sess.wait_ready(lambda r, cards: bool(cards)) if page == 0 else None
+        obs = sess.observe(target, f"search_p{page}", expect_cards=True, screen=screen)
         new: list[SearchHit] = []
         for c in obs.cards:
             k = (c.key, c.is_ad)

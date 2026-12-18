@@ -50,9 +50,11 @@ class OcrError(RuntimeError):
 
 
 # ---------------------------------------------------------------- Tesseract
-def parse_tsv(tsv: str, scale: float = 1.0, min_conf: float = 0.0, gap_factor: float = 1.6) -> list[OcrLine]:
+def parse_tsv(tsv: str, scale: float = 1.0, min_conf: float = 0.0, gap_factor: float = 1.6,
+              keep: Optional[re.Pattern] = None, keep_min_conf: float = 30.0) -> list[OcrLine]:
     """Keluaran `tesseract ... tsv` -> baris. Kata (level 5) dikelompokkan per block/par/line, lalu dipecah di
-    celah horizontal > gap_factor x tinggi kata (Tesseract kadang menyatukan kata yang berjauhan)."""
+    celah horizontal > gap_factor x tinggi kata (Tesseract kadang menyatukan kata yang berjauhan). Baris di bawah
+    min_conf dibuang, kecuali cocok dengan `keep` (mis. baris harga) dan >= keep_min_conf."""
     groups: dict[tuple[str, str, str], list[tuple[int, int, int, int, float, str]]] = {}
     for row in tsv.splitlines()[1:]:
         r = row.split("\t")
@@ -74,7 +76,8 @@ def parse_tsv(tsv: str, scale: float = 1.0, min_conf: float = 0.0, gap_factor: f
                 chunk = []
             chunk.append(w)
         lines.append(_line(chunk, scale))
-    lines = [ln for ln in lines if ln.conf >= min_conf]
+    lines = [ln for ln in lines if ln.conf >= min_conf
+             or (keep is not None and ln.conf >= keep_min_conf and keep.search(ln.text))]
     lines.sort(key=lambda ln: (ln.bounds.top, ln.bounds.left))
     return lines
 
@@ -90,14 +93,20 @@ class TesseractOcr:
     lang: str = "ind+eng"
     psm: int = 11                 # teks tersebar: tiap tab/tombol/baris kartu terbaca terpisah
     min_conf: float = 60.0        # baris rata-rata di bawah ini dibuang (sisa gambar, baris terpotong di tepi layar)
-    scale: float = 1.0            # 2x tidak lebih akurat untuk layar 720p, tapi lebih lambat
+    scale: float = 1.0            # perbesar gambar sebelum OCR (teks kecil di grid pencarian)
+    threshold: Optional[int] = None   # piksel lebih gelap dari ini jadi hitam, sisanya putih (teks abu-abu tipis)
+    # baris yang cocok pola ini disimpan walau kepercayaannya < min_conf (>= keep_min_conf): harga Tokopedia di
+    # hasil pencarian berkepercayaan 47–58 karena ikon kecil di antara harga dan harga coret
+    keep_low_conf: Optional[str] = None
+    keep_min_conf: float = 30.0
     binary: str = "tesseract"
     timeout_s: float = 60.0
     threads: int = 1
 
     @classmethod
     def from_options(cls, opts: dict[str, Any]) -> "TesseractOcr":
-        keys = ("lang", "psm", "min_conf", "scale", "binary", "timeout_s", "threads")
+        keys = ("lang", "psm", "min_conf", "scale", "threshold", "keep_low_conf", "keep_min_conf", "binary",
+                "timeout_s", "threads")
         return cls(**{k: opts[k] for k in keys if k in opts})
 
     def available(self) -> bool:
@@ -123,6 +132,9 @@ class TesseractOcr:
         draw = ImageDraw.Draw(img)
         for b in masks:
             draw.rectangle([b.left, b.top, b.right, b.bottom], fill=255)
+        if self.threshold is not None:
+            t = int(self.threshold)
+            img = img.point(lambda v: 0 if v < t else 255)
         if self.scale != 1.0:
             img = img.resize((round(img.width * self.scale), round(img.height * self.scale)), Image.LANCZOS)
         buf = io.BytesIO()
@@ -137,7 +149,9 @@ class TesseractOcr:
             raise OcrError(f"tesseract lebih dari {self.timeout_s:.0f} detik") from e
         if p.returncode != 0:
             raise OcrError(f"tesseract gagal ({p.returncode}): {p.stderr.decode(errors='replace').strip()[:200]}")
-        return parse_tsv(p.stdout.decode("utf-8", errors="replace"), self.scale, self.min_conf)
+        keep = re.compile(self.keep_low_conf) if self.keep_low_conf else None
+        return parse_tsv(p.stdout.decode("utf-8", errors="replace"), self.scale, self.min_conf,
+                         keep=keep, keep_min_conf=self.keep_min_conf)
 
 
 # ---------------------------------------------------------------- pohon UI
@@ -148,13 +162,16 @@ OCR_MODES = ("off", "auto", "always")
 class OcrOptions:
     """Bagian [marketplaces.<nama>.ocr] di config / `ocr=` di plugin."""
     # "auto" = OCR hanya bila dump nyaris tanpa teks: < min_text_nodes node bertext DAN < min_text_ratio dari semua
-    # node (Tokopedia 45.x: 0 dari ~100 node; layar kecil yang sah, mis. 2 teks dari 10 node, tidak terpicu);
-    # "always" = selalu; "off" = tidak pernah.
+    # node. Tokopedia 45.x: halaman toko 0 dari ~100 node, hasil pencarian 3 dari ~120 (kotak cari + 2 tab); layar
+    # kecil yang sah (mis. 2 teks dari 10 node) tidak terpicu. "always" = selalu; "off" = tidak pernah.
     mode: str = "off"
-    min_text_nodes: int = 3
+    min_text_nodes: int = 10
     min_text_ratio: float = 0.05
     mask_desc: str = r"image|gambar|foto"          # content-desc kotak gambar yang ditutup sebelum OCR
     mask_classes: tuple[str, ...] = ("ImageView",)
+    # kotak gambar yang lebih luas dari bagian layar ini = latar belakang (Tokopedia: ImageView selayar penuh di
+    # hasil pencarian), tidak ditutup; foto produk hanya ~4–6% layar
+    mask_max_fraction: float = 0.35
     fixups: tuple[tuple[str, str], ...] = ()       # (regex, ganti) per baris, sebelum baris digabung
     engine: dict[str, Any] = field(default_factory=dict)
 
@@ -180,12 +197,14 @@ class OcrOptions:
         mode = str(mode).lower()
         if mode not in OCR_MODES:
             raise ValueError(f"ocr.mode harus salah satu dari {', '.join(OCR_MODES)}, bukan {mode!r}")
-        o = cls(mode=mode, min_text_nodes=int(d.pop("min_text_nodes", 3)),
+        o = cls(mode=mode, min_text_nodes=int(d.pop("min_text_nodes", 10)),
                 min_text_ratio=float(d.pop("min_text_ratio", 0.05)))
         if "mask_desc" in d:
             o.mask_desc = d.pop("mask_desc")
         if "mask_classes" in d:
             o.mask_classes = tuple(d.pop("mask_classes"))
+        if "mask_max_fraction" in d:
+            o.mask_max_fraction = float(d.pop("mask_max_fraction"))
         if "fixups" in d:
             o.fixups = tuple((str(a), str(b)) for a, b in d.pop("fixups"))
         o.engine = d                               # sisanya: lang, psm, min_conf, scale, ...
@@ -194,10 +213,13 @@ class OcrOptions:
 
 def image_masks(root: UiNode, opts: OcrOptions) -> list[Bounds]:
     rx = re.compile(opts.mask_desc, re.I) if opts.mask_desc else None
+    screen = max((n.bounds.width * n.bounds.height for n in root.walk()), default=0)
     out = []
     for n in root.walk():
         if n is root or n.bounds.width <= 0 or n.bounds.height <= 0:
             continue
+        if screen and n.bounds.width * n.bounds.height > opts.mask_max_fraction * screen:
+            continue                              # latar belakang, bukan foto produk
         if (rx and n.content_desc and rx.search(n.content_desc)) or \
                 any(n.cls.endswith(c) for c in opts.mask_classes):
             out.append(n.bounds)
@@ -254,10 +276,15 @@ def apply_fixups(text: str, fixups: Iterable[tuple[str, str]]) -> str:
 
 
 def augment(root: UiNode, lines: list[OcrLine], is_breaker: Callable[[str], bool]) -> int:
-    """Sisipkan baris OCR sebagai node teks di kotak terdalam yang memuat titik tengahnya. Kembalikan jumlah node."""
+    """Sisipkan baris OCR sebagai node teks di kotak terdalam yang memuat titik tengahnya. Kembalikan jumlah node.
+    Baris yang jatuh di node yang sudah punya teks (mis. kotak cari, tab) dilewati agar teksnya tidak dobel."""
+    has_text = [n.bounds for n in root.walk() if (n.text or "").strip()]
     hosts: dict[int, tuple[UiNode, list[OcrLine]]] = {}
     for ln in lines:
-        host = deepest_containing(root, *ln.bounds.center)
+        x, y = ln.bounds.center
+        if any(b.left <= x < b.right and b.top <= y < b.bottom for b in has_text):
+            continue
+        host = deepest_containing(root, x, y)
         hosts.setdefault(id(host), (host, []))[1].append(ln)
     added = 0
     for host, lns in hosts.values():

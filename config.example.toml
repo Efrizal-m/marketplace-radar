@@ -70,6 +70,8 @@ telegram_chat_env = "RADAR_TG_CHAT"
 # mode = "auto"                 # "auto" = OCR bila layar tanpa teks | "always" | "off"
 # lang = "ind+eng"
 # min_conf = 60                 # baris OCR dengan kepercayaan rata-rata di bawah ini dibuang
+# scale = 2.0                   # perbesar dulu: teks abu-abu kecil di grid hasil pencarian
+# threshold = 200               # piksel lebih gelap dari ini jadi hitam (tebalkan teks tipis)
 
 # [marketplaces.tokopedia]
 # nav_steps = [

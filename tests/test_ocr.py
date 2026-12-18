@@ -218,3 +218,39 @@ def test_ocr_modes_and_fixups():
     fx = get_plugin("tokopedia").ocr_options.fixups
     assert [apply_fixups(t, fx) for t in ["Rp8.000z", "rp23.000zz", "Rp9-909", "Rps5.000"]] == \
         ["Rp8.000", "Rp23.000", "Rp9-909", "Rps5.000"]                   # yang salah baca tetap ditolak parser
+
+
+def test_full_screen_background_image_is_not_masked():
+    # Tokopedia (hasil pencarian): ImageView selayar penuh di belakang daftar; bila ikut ditutup, OCR tidak membaca apa pun
+    root = parse_dump('<hierarchy rotation="0"><node text="" class="android.widget.FrameLayout" bounds="[0,0][720,1600]">'
+                      '<node text="" class="android.widget.ImageView" bounds="[0,0][720,1600]"/>'
+                      '<node text="" class="android.widget.ImageView" bounds="[366,1385][710,1530]"/></node></hierarchy>')
+    masks = {b.as_str() for b in image_masks(root, get_plugin("tokopedia").ocr_options)}
+    assert masks == {"[366,1385][710,1530]"}
+
+
+# Grid hasil pencarian Tokopedia (teks dari OCR): tulisan di dalam foto, judul, harga, rating, nama toko, promo.
+TOPED_SEARCH_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node text="" class="androidx.recyclerview.widget.RecyclerView" package="com.tokopedia.tkpd" bounds="[0,230][720,1530]">
+ <node text="" class="android.view.ViewGroup" package="com.tokopedia.tkpd" bounds="[10,345][354,910]">
+  <node text="TULISAN DI FOTO PRODUK" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[40,375][300,400]" />
+  <node text="Merek Pertama Tas Ransel Pria Backpack Cordura" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[18,703][331,753]" />
+  <node text="Rp132.000" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[18,770][250,795]" />
+  <node text="4.8 4,8 rb terjual" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[19,847][191,865]" />
+  <node text="Toko Contoh Clothing" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[18,876][183,894]" />
+ </node>
+ <node text="" class="android.view.ViewGroup" package="com.tokopedia.tkpd" bounds="[365,950][709,1530]">
+  <node text="RANSEL SEKOLAH WANITA" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[382,1020][524,1065]" />
+  <node text="Merek Kedua Tas Sekolah Korean Style Tas Ransel" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[373,1308][680,1358]" />
+  <node text="Rp179.000" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[373,1375][630,1400]" />
+  <node text="+2 lagi, diskon 3%" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[378,1456][528,1472]" />
+  <node text="4.8 27,8 rb terjual" class="android.widget.TextView" resource-id="radar:ocr" package="com.tokopedia.tkpd" bounds="[374,1487][555,1505]" />
+ </node>
+</node></hierarchy>"""
+
+
+def test_ocr_search_cards_ignore_text_in_photo_and_below_price():
+    cards = extract_cards(parse_dump(TOPED_SEARCH_XML), get_plugin("tokopedia").card_rules)
+    assert [c.title for c in cards] == ["Merek Pertama Tas Ransel Pria Backpack Cordura",
+                                        "Merek Kedua Tas Sekolah Korean Style Tas Ransel"]
+    assert [(c.price, c.sold.value, c.rating) for c in cards] == [(132000, 4800, 4.8), (179000, 27800, 4.8)]
