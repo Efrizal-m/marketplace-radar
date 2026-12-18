@@ -153,8 +153,11 @@ class PromoSession(BaseSession):
             self.open(target.url)
             seen: set[str] = set()
             for page in range(self.pages_per_store):
-                obs = self.observe(target, f"store_p{page}", expect_cards=True, screenshot=True)
-                offers += parse_offers(obs.root, ui)
+                # layar pertama: tunggu halaman toko termuat (ada kartu produk atau penawaran)
+                screen = self.wait_ready(lambda r, cards: bool(cards) or bool(parse_offers(r, ui))) \
+                    if page == 0 else None
+                obs = self.observe(target, f"store_p{page}", expect_cards=True, screenshot=True, screen=screen)
+                offers += parse_offers(obs.root, ui, exclude=[c.bounds for c in obs.cards])
                 new = 0
                 for c in obs.cards:
                     if c.key and c.key not in seen:

@@ -295,7 +295,10 @@ def _offer_from_text(lab: str, ui: dict[str, Any]) -> Optional[Offer]:
             o.kind = "free_shipping"
         return o
     if re.search(ui["flash_sale"], low, re.I):
-        o = Offer("flash_sale", lab)
+        # penanda berupa ID ("shop_page_shop_tab_flash_sale_ongoing_session"): tulis sebagai teks yang terbaca
+        text = lab if not re.fullmatch(r"[a-z0-9_.]+", low) else \
+            ("Flash sale (sedang berlangsung)" if "ongoing" in low else "Flash sale")
+        o = Offer("flash_sale", text)
         c = re.search(ui["countdown"], lab)
         if c:
             o.ends_in_s = int(c.group(1)) * 3600 + int(c.group(2)) * 60 + int(c.group(3))
@@ -321,10 +324,17 @@ def _small_block(n: UiNode, max_texts: int = 6) -> Optional[list[UiNode]]:
     return best if best and len(best) > 1 else None
 
 
-def parse_offers(root: UiNode, ui: dict[str, Any]) -> list[Offer]:
-    """Voucher toko, flash sale (+ hitung mundur), paket/bundling yang tampil sebagai banner/label."""
+def parse_offers(root: UiNode, ui: dict[str, Any], exclude: Optional[list] = None) -> list[Offer]:
+    """Voucher toko, flash sale (+ hitung mundur), paket/bundling yang tampil sebagai banner/label.
+    `exclude`: kotak kartu produk di layar yang sama; label promo per produk di dalamnya (Blibli "Diskon 8%")
+    bukan penawaran toko."""
     offers: list[Offer] = []
     texts = root.texts()
+    if exclude:
+        def outside(n: UiNode) -> bool:
+            x, y = n.bounds.center
+            return not any(b.left <= x < b.right and b.top <= y < b.bottom for b in exclude)
+        texts = [n for n in texts if outside(n)]
     used: set[int] = set()
     for i, n in enumerate(texts):
         if id(n) in used:
@@ -345,8 +355,15 @@ def parse_offers(root: UiNode, ui: dict[str, Any]) -> list[Offer]:
                     if m.bounds.top - n.bounds.bottom > 90 or _offer_from_text(m.label, ui):
                         break
                     neigh.append(m)
+            if o.kind == "flash_sale" and o.ends_in_s is None:
+                # hitung mundur di sebelah kanan, sebaris (Blibli: "Berakhir dalam" | "08 : 00 : 32")
+                cy = n.bounds.center[1]
+                neigh += [m for m in texts if m is not n and m not in neigh and m.bounds.left >= n.bounds.left
+                          and abs(m.bounds.center[1] - cy) <= max(15, n.bounds.height)
+                          and re.search(ui["countdown"], m.label)]
             for m in neigh:
-                if id(m) in used or _ACTION.match(m.label.strip()):
+                # ":" dan digit tunggal = potongan jam hitung mundur (Shopee/Blibli), bukan keterangan penawaran
+                if id(m) in used or _ACTION.match(m.label.strip()) or len(m.label.strip()) < 3:
                     continue
                 if block and _offer_from_text(m.label, ui):
                     continue

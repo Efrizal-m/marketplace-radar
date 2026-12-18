@@ -97,3 +97,68 @@ def test_card_tags_plain():
     from radar.marketplaces import get_plugin
     ui = get_plugin("tokopedia").full_ui
     assert card_tags(ProductCard("Kaos polos katun combed 30s", 50000), ui) == []
+
+
+# Halaman depan toko di aplikasi asli (Des 2026). Shopee: blok flash sale hanya ditandai ID (judul & jam berupa
+# gambar, hanya ":" yang berupa teks). Blibli: logo flash sale gambar, teks "Berakhir dalam" + jam ber-spasi.
+SHOPEE_FRONT_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node text="" class="android.view.ViewGroup" package="com.shopee.id" bounds="[0,0][720,1600]">
+ <node text="" class="android.view.ViewGroup" package="com.shopee.id" content-desc="shop_page_shop_tab_flash_sale_ongoing_session" bounds="[15,820][705,897]">
+  <node text=":" class="android.widget.TextView" package="com.shopee.id" bounds="[264,844][270,876]" />
+  <node text=":" class="android.widget.TextView" package="com.shopee.id" bounds="[314,844][320,876]" />
+  <node text="" class="android.view.ViewGroup" package="com.shopee.id" content-desc="shop_page_shop_tab_flash_sale_ongoing_session" bounds="[551,841][691,879]">
+   <node text="Lihat Semua" class="android.widget.TextView" package="com.shopee.id" bounds="[551,846][666,875]" />
+  </node>
+ </node>
+</node></hierarchy>"""
+
+BLIBLI_FRONT_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node text="" class="android.view.ViewGroup" package="blibli.mobile.commerce" bounds="[0,0][720,1600]">
+ <node text="" class="android.view.ViewGroup" package="blibli.mobile.commerce" bounds="[28,442][567,570]">
+  <node text="Diskon 8% (Maks. Rp3.000.000)" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[140,458][487,489]" />
+  <node text="Produk tertentu" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[144,493][299,521]" />
+  <node text="Tanpa min. transaksi" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[141,528][326,554]" />
+ </node>
+ <node text="" class="android.view.ViewGroup" package="blibli.mobile.commerce" bounds="[28,733][692,1087]">
+  <node text="Berakhir dalam" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[323,757][515,788]" />
+  <node text="" class="android.widget.LinearLayout" package="blibli.mobile.commerce" content-desc="08 : 00 : 32" bounds="[515,755][664,789]">
+   <node text="0" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[550,759][562,785]" />
+   <node text="8" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[562,759][574,785]" />
+   <node text=" : " class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[574,759][588,785]" />
+  </node>
+  <node text="Rp7.270.383" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[70,975][200,1001]" />
+  <node text="Beli sekarang" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[70,1008][174,1031]" />
+ </node>
+</node></hierarchy>"""
+
+
+def test_real_store_front_flash_sale_and_vouchers():
+    from radar.marketplaces import get_plugin
+    from radar.pages import parse_offers
+    from radar.uixml import parse_dump
+    shp = parse_offers(parse_dump(SHOPEE_FRONT_XML), get_plugin("shopee").full_ui)
+    assert [(o.kind, o.text) for o in shp] == [("flash_sale", "Flash sale (sedang berlangsung)")]
+    bli = {o.kind: o for o in parse_offers(parse_dump(BLIBLI_FRONT_XML), get_plugin("blibli").full_ui)}
+    assert (bli["voucher"].value_pct, bli["voucher"].max_discount) == (8.0, 3000000)
+    assert bli["flash_sale"].ends_in_s == 8 * 3600 + 32
+    assert bli["flash_sale"].text == "Berakhir dalam · 08 : 00 : 32"
+
+
+def test_product_card_promo_labels_are_not_store_vouchers():
+    # Blibli: kartu produk memuat label "Diskon 8%" (promo per produk). Hanya voucher di luar kartu = voucher toko.
+    from radar.marketplaces import get_plugin
+    from radar.pages import parse_offers
+    from radar.uixml import Bounds, parse_dump
+    xml = BLIBLI_FRONT_XML.replace("</node></hierarchy>", """
+ <node text="" class="android.view.ViewGroup" clickable="true" package="blibli.mobile.commerce" bounds="[28,1100][692,1366]">
+  <node text="Ponsel Pintar Seri A17 [8/256GB]" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[308,1100][685,1131]" />
+  <node text="Rp4.369.080" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[308,1138][486,1173]" />
+  <node text="Diskon 8%" class="android.widget.TextView" package="blibli.mobile.commerce" bounds="[530,1206][627,1232]" />
+ </node>
+</node></hierarchy>""")
+    root = parse_dump(xml)
+    ui = get_plugin("blibli").full_ui
+    assert sum(o.kind == "voucher" for o in parse_offers(root, ui)) == 2          # tanpa pengecualian: salah hitung
+    store_only = parse_offers(root, ui, exclude=[Bounds(28, 1100, 692, 1366)])
+    assert [o.text for o in store_only if o.kind == "voucher"] == \
+        ["Diskon 8% (Maks. Rp3.000.000) · Produk tertentu · Tanpa min. transaksi"]

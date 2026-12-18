@@ -26,7 +26,8 @@ def plugin() -> MarketplacePlugin:
                              r"pengikut", r"^performa chat", r"bergabung", r"^lihat semua", r"penilaian toko",
                              r"^toko lainnya$"),                     # banner iklan toko di hasil pencarian
             # label kartu di hasil pencarian ("Garansi Harga Terbaik", 21 huruf, bukan judul)
-            ignore_resource_ids=("itemCardLabel",),
+            # flash sale di halaman depan toko: "STOK TERBATAS" (labelSoldOutCountBar) bukan judul
+            ignore_resource_ids=("itemCardLabel", "labelSoldOutCountBar"),
             # Lencana gambar di depan judul ("Star+", "Mall | ORI") terbaca sebagai "0" (halaman toko) atau "!"
             # (hasil pencarian): "00Masker ..." / "!!NAMAMEREK Official ..." -> judul tanpa awalan
             title_strip_patterns=(r"^!{1,4}", r"^0{1,4}(?=[^\W\d_]|[\[(【「\"'])"),   # "!" tak pernah mengawali judul asli

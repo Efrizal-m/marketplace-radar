@@ -50,8 +50,10 @@ COMMON_UI: dict = {
     "voucher": r"(voucher|kupon|diskon|potongan|cashback)\s+(rp\s?[\d.,]+\s*(rb|k)?|\d{1,2}\s*%)",
     "voucher_min": r"min(?:\.|imal)?\s*(?:belanja|blj|pembelian|transaksi)\s*rp\s?([\d.,]+\s*(?:rb|k|jt)?)",
     "voucher_max": r"maks(?:\.|imal)?\s*(?:diskon|potongan)?\s*rp\s?([\d.,]+\s*(?:rb|k|jt)?)",
-    "flash_sale": r"(flash sale|promo kilat|flash deals?|kejar diskon|serba kilat)",
-    "countdown": r"(\d{1,2}):(\d{2}):(\d{2})",
+    # "flash_sale" dengan garis bawah: Shopee hanya menandai blok flash sale lewat ID
+    # (content-desc "shop_page_shop_tab_flash_sale_ongoing_session"); judulnya gambar
+    "flash_sale": r"(flash[ _]?sale|promo kilat|flash deals?|kejar diskon|serba kilat)",
+    "countdown": r"(\d{1,2})\s*:\s*(\d{2})\s*:\s*(\d{2})",      # Blibli: "08 : 00 : 32"
     "flash_upcoming": r"(segera|dimulai|mulai)\s*(pukul|jam)?\s*(\d{1,2})[.:](\d{2})",
     "bundle": (r"(paket|bundl|kombo|combo|beli\s*\d+\s*(gratis|free)\s*\d+|buy\s*\d+\s*get\s*\d+|"
                r"isi\s*\d+|\d+\s*pcs|hemat\s+beli|beli banyak|grosir)"),
@@ -71,6 +73,8 @@ TOKOPEDIA_UI: dict = {
 
 BLIBLI_UI: dict = {
     "search_url": "https://www.blibli.com/cari/{q}",
+    # logo "Flash sale" berupa gambar; teksnya hanya "Berakhir dalam" + hitung mundur di sebelahnya
+    "flash_sale": r"(flash[ _]?sale|promo kilat|flash deals?|kejar diskon|serba kilat|^berakhir dalam$)",
     "review_open": [{"pattern": r"^(lihat semua|semua ulasan)", "near": r"(ulasan|review)", "scrolls": 3}],
     "variant_open": [{"pattern": r"^pilih (varian|ukuran|warna)", "optional": True, "scrolls": 1}],
 }

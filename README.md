@@ -35,7 +35,7 @@ Pengendali (laptop / VPS)
 
 ## 1. Status prototype: apa yang sudah teruji dan apa yang harus kamu cek
 
-**Sudah teruji otomatis (137 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
+**Sudah teruji otomatis (139 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
 
 - Navigasi: buka link toko → tab *Produk* → urutan *Terbaru* (Tokopedia/Blibli lewat *Urutkan* → *Terbaru* → *Terapkan*).
   Halaman yang lambat termuat ditunggu (layar dibaca ulang sampai tombol/kartu muncul, maks. 30 detik) tanpa
@@ -577,6 +577,18 @@ url = "https://shopee.co.id/toko_pesaing_a"
 ```
 - `python -m radar promo collect --only-moments` hanya jalan pada tanggal kembar/gajian (dipakai di jadwal 19:30 WIB).
 - Tombol "Klaim" voucher tidak pernah diketuk. Lift adalah korelasi, bukan bukti sebab: pakai untuk memilih ide uji A/B.
+- Halaman depan toko dibaca setelah termuat (ada kartu atau penawaran). Label promo di dalam kartu produk (Blibli
+  "Diskon 8%") tidak dihitung sebagai voucher toko.
+- **Uji HP asli (18 Des 2026)**: toko Shopee & Tokopedia (outdoor) dan Blibli (flagship elektronik) + kata kunci uji, ±2 menit per
+  marketplace (6 halaman). Yang terbaca:
+  - Blibli: voucher toko (nilai %, maks. potongan), flash sale + hitung mundur (jadi jam berakhir), kartu produk.
+  - Shopee: flash sale hanya **penandanya** (ID blok `flash_sale_ongoing`; judul & jam berupa gambar), kartu
+    "Kamu Mungkin Suka"; label stok "STOK TERBATAS" bukan judul.
+  - Tokopedia: link mendarat di tab Produk, kartu lewat OCR **tanpa angka diskon** (harga coret ditolak, label diskon di
+    foto). Karena itu pola diskon di laporan gabungan bias; baca laporan per marketplace (`promo report -m shopee`).
+  - **Sebagian besar promo halaman depan toko berupa banner gambar** ("12.12 Year End Sale · Up to 85% · Extra
+    Voucher"). OCR banner sudah dicoba: kata promonya terbaca, tetapi angkanya salah baca (85% → 5%, 12.12 → 2.1),
+    jadi belum dipakai.
 
 ### 11.7 Jadwal di VPS
 
