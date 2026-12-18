@@ -1,7 +1,7 @@
 from catalog import SHOPEE_PRODUCTS
-from fakeapp import FakeProduct, blibli_screen, shopee_screen, tokopedia_screen
+from fakeapp import FakeProduct, N, blibli_screen, shopee_screen, to_xml, tokopedia_screen
 
-from radar.cards import CardRules, extract_cards
+from radar.cards import CardExtractor, CardRules, extract_cards
 from radar.marketplaces import get_plugin
 from radar.uixml import find_clickable_by_text, parse_dump
 
@@ -76,3 +76,40 @@ def test_title_resource_id_rule():
     rules = CardRules(title_resource_ids=("textViewProductName",))
     cards = extract_cards(parse_dump(tokopedia_screen("newest", "Toko", prods)), rules)
     assert [c.title for c in cards] == ["Botol Minum Stainless 1 Liter"]
+
+
+def test_shopee_real_card_layout_star_badge_and_store_rating():
+    # Struktur kartu Shopee 3.87 di HP asli (Des 2026): judul diawali "00" (lencana gambar Star+), rating TOKO
+    # "4.8 Penilaian Toko" di bawah blok info; baris tanpa label "Produk Baru" punya blok info pendek (< 120 px),
+    # jadi kartu hanya terbaca bila parser bisa naik ke kartu utuh.
+    def card(x, title, price, extra):
+        info = N("android.view.ViewGroup", b=(x, 1172, x + 344, 1280), children=[
+            N("android.widget.TextView", title, (x + 14, 1186, x + 330, 1245)),
+            N("android.widget.TextView", "Rp", (x + 14, 1250, x + 39, 1279)),
+            N("android.widget.TextView", price, (x + 39, 1246, x + 143, 1280)),
+            N("android.widget.TextView", "-59%", (x + 158, 1252, x + 197, 1277))])
+        return N("android.view.ViewGroup", b=(x, 828, x + 344, 1343), clickable=True,
+                 children=[N("android.widget.ImageView", b=(x, 828, x + 344, 1172)), info, *extra])
+
+    left = card(11, "00RIMBAWAN Official - Tongkat Trekking Lipat Aluminium", "165.000",
+                [N("android.widget.TextView", "4.8 Penilaian Toko", (57, 1296, 203, 1323))])
+    right = card(365, "00RIMBAWAN STAR - Sarung Tangan Outdoor + Handwarmer", "42.500",
+                 [N("android.widget.TextView", "5.0", (411, 1296, 436, 1323)),
+                  N("android.widget.TextView", "4 terjual", (460, 1297, 696, 1322))])
+    root = N("android.widget.FrameLayout", b=(0, 0, 720, 1600),
+             children=[N("android.view.ViewGroup", b=(0, 828, 720, 1343), children=[left, right])])
+    cards = _cards("shopee", to_xml(root, "com.shopee.id"))
+    assert [c.title for c in cards] == ["RIMBAWAN Official - Tongkat Trekking Lipat Aluminium",
+                                        "RIMBAWAN STAR - Sarung Tangan Outdoor + Handwarmer"]
+    assert cards[0].price == 165000 and cards[0].rating is None      # 4.8 = rating toko, bukan rating produk
+    assert cards[0].bounds.top == 828                                 # kartu utuh (dengan gambar)
+    assert cards[1].rating == 5.0 and cards[1].sold.value == 4 and cards[1].price == 42500
+
+
+def test_shopee_badge_prefix_strips_only_placeholder_zeros():
+    ex = CardExtractor(get_plugin("shopee").card_rules)
+    assert ex.clean_title("00Masker Penutup Wajah Balaclava") == "Masker Penutup Wajah Balaclava"
+    assert ex.clean_title("00[SPECIAL PICK] Hand Warmer") == "[SPECIAL PICK] Hand Warmer"
+    assert ex.clean_title("007 Parfum Agen Rahasia") == "007 Parfum Agen Rahasia"
+    assert ex.clean_title("0.5mm Pulpen Gel Hitam") == "0.5mm Pulpen Gel Hitam"
+    assert ex.clean_title("100 Pcs Plastik Klip") == "100 Pcs Plastik Klip"

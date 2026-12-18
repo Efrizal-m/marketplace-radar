@@ -1,4 +1,8 @@
 # Inti radar hanya butuh Python 3.11+ (stdlib). Paket di bawah opsional tapi disarankan.
 Pillow>=10          # potong gambar kartu untuk laporan + deteksi layar hitam (FLAG_SECURE)
+# Baca layar yang tidak pernah diam (video Live, hitung mundur flash sale); tanpa ini radar memakai
+# `uiautomator dump`. Versi dikunci: paket ini mengirim server (u2.apk) ke /data/local/tmp di HP dan
+# menjalankannya lewat app_process selama sesi (tidak dipasang sebagai aplikasi). Lihat README bagian 4.
+uiautomator2==3.14.1
 # psycopg[binary]>=3.1   # aktifkan bila pakai PostgreSQL di VPS
 # anthropic          # hanya bila [jobs.reviews] classifier = "claude" (lihat README)

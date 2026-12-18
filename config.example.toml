@@ -8,6 +8,12 @@ serial = ""
 adb_path = "adb"
 min_battery = 25        # % — run ditunda bila baterai di bawah ini
 max_temp_c = 42.0       # °C — run ditunda bila HP terlalu panas
+# Cara membaca layar: "auto" = uiautomator2 bila paketnya terpasang (requirements.txt), selain itu
+# `uiautomator dump`; "uiautomator2" = wajib uiautomator2; "cli" = selalu `uiautomator dump`.
+# `uiautomator dump` gagal ("could not get idle state") di halaman yang tidak pernah diam: video Live,
+# hitung mundur flash sale. uiautomator2 menjalankan server kecil di HP selama sesi (README bagian 4).
+ui_backend = "auto"
+idle_timeout_ms = 1500  # uiautomator2: batas tunggu layar diam sebelum tiap baca
 
 [storage]
 db_url = "sqlite:///data/radar.db"     # di VPS bisa postgresql://... (lebih aman lewat env RADAR_DB_URL)
@@ -24,6 +30,8 @@ long_pause_max_s = 40.0
 store_pause_min_s = 20.0
 store_pause_max_s = 60.0
 tap_jitter_px = 12
+load_timeout_s = 30.0   # tunggu halaman termuat setelah buka link / tap (HP murah: 10–16 detik); 0 = tidak menunggu
+load_poll_s = 2.0       # selama menunggu, layar dibaca ulang tiap sekian detik (tidak dihitung ke kuota)
 
 [limits]
 daily_page_quota = 250            # laporan: batas aman 150–400 halaman/hari per HP

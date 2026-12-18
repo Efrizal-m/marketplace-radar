@@ -148,7 +148,8 @@ def test_wrong_domain_and_nav_failure_are_soft_skips(tmp_path):
     assert db.query("SELECT COUNT(*) FROM events WHERE kind='store_skipped'")[0][0] == 2
 
 
-def test_dump_failure_with_visible_screen_is_soft_skip(tmp_path):
+def _visible_png() -> bytes:
+    """Screenshot yang jelas tidak hitam (garis merah di atas putih)."""
     from io import BytesIO
 
     from PIL import Image
@@ -156,15 +157,19 @@ def test_dump_failure_with_visible_screen_is_soft_skip(tmp_path):
     for x in range(0, 108, 6):
         for y in range(240):
             img.putpixel((x, y), (200, 0, 0))
-    buf = BytesIO(); img.save(buf, "PNG")
+    buf = BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
 
+
+def test_dump_failure_with_visible_screen_is_soft_skip(tmp_path):
     class Dev(FakeDevice):
         def dump_ui(self):
             self.dumps += 1
             return ""
 
         def screencap(self):
-            return buf.getvalue()
+            return _visible_png()
 
     cfg = make_cfg(tmp_path)
     dev = Dev("shopee", _stores())
@@ -172,3 +177,42 @@ def test_dump_failure_with_visible_screen_is_soft_skip(tmp_path):
     res = col.run([store("shopee", "dapurrapi", URL_A)])
     assert res.status == "ok" and res.stores[0].status == "skipped"
     assert "uiautomator gagal" in res.stores[0].detail
+
+
+def test_slow_loading_pages_are_waited_for(tmp_path):
+    # HP murah: halaman toko & daftar Terbaru baru termuat beberapa detik setelah buka link / tap (spinner dulu)
+    cfg = make_cfg(tmp_path)
+    fast = make_collector(cfg, FakeDevice("shopee", _stores()), "shopee", Clock())[0].run(
+        [store("shopee", "dapurrapi", URL_A)])
+    dev = FakeDevice("shopee", _stores(), load_dumps=3)
+    col, _ = make_collector(cfg, dev, "shopee", Clock())
+    res = col.run([store("shopee", "dapurrapi", URL_A)])
+    assert res.status == "ok" and res.stores[0].status == "ok", res
+    assert res.cards == 9 and [t[2] for t in dev.taps[:2]] == ["Produk", "Terbaru"]
+    # bacaan selama menunggu tidak dihitung ke kuota halaman (halaman yang sama, tanpa permintaan baru)
+    assert res.pages == fast.pages and dev.dumps >= res.pages + 9
+    assert cfg.pacing.load_poll_s in col.sleeps
+
+
+def test_page_that_never_loads_is_skipped_not_hard_stop(tmp_path):
+    # spinner terus (mis. sinyal buruk): toko dilewati setelah batas tunggu, bukan dikira layar hitam (jeda 48 jam)
+    class Dev(FakeDevice):
+        def screencap(self):
+            return _visible_png()
+
+    cfg = make_cfg(tmp_path)
+    dev = Dev("shopee", _stores(), load_dumps=10_000)
+    col, db = make_collector(cfg, dev, "shopee", Clock())
+    res = col.run([store("shopee", "dapurrapi", URL_A)])
+    assert res.status == "ok" and res.stores[0].status == "skipped", res
+    assert "belum termuat" in res.stores[0].detail
+    assert dev.dumps <= cfg.pacing.load_timeout_s / cfg.pacing.load_poll_s + 1
+    assert db.query("SELECT COUNT(*) FROM events WHERE level='hard_stop'")[0][0] == 0
+
+
+def test_captcha_while_waiting_stops_at_once(tmp_path):
+    dev = FakeDevice("shopee", _stores(), load_dumps=5, interrupt_at_dump=2, interrupt="captcha")
+    col, _ = make_collector(make_cfg(tmp_path), dev, "shopee", Clock())
+    res = col.run([store("shopee", "dapurrapi", URL_A)])
+    assert res.status == "stopped:captcha"
+    assert dev.dumps == 2                            # layar CAPTCHA tidak dibaca berulang-ulang

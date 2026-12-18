@@ -7,6 +7,7 @@ import tomllib
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from .adb import UI_BACKENDS
 from .guardrails import PacingConfig
 from .marketplaces import Store
 
@@ -17,6 +18,8 @@ class DeviceConfig:
     adb_path: str = "adb"
     min_battery: int = 25
     max_temp_c: float = 42.0
+    ui_backend: str = "auto"          # "auto" | "uiautomator2" | "cli" (lihat radar/adb.py)
+    idle_timeout_ms: int = 1500       # uiautomator2: batas tunggu layar diam sebelum tiap baca
 
 
 @dataclass
@@ -100,6 +103,9 @@ def load_config(path: str) -> Config:
     cfg.jobs = data.get("jobs", {})
     if os.environ.get("RADAR_ADB_SERIAL"):
         cfg.device.serial = os.environ["RADAR_ADB_SERIAL"]
+    if cfg.device.ui_backend not in UI_BACKENDS:
+        raise ValueError(f"[device] ui_backend harus salah satu dari {', '.join(UI_BACKENDS)}, "
+                         f"bukan {cfg.device.ui_backend!r}")
     if cfg.storage.db_url.startswith("sqlite:///") and not cfg.storage.db_url.startswith("sqlite:////"):
         rel = cfg.storage.db_url[len("sqlite:///"):]
         if rel != ":memory:":

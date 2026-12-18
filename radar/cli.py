@@ -25,7 +25,21 @@ def _cfg(args) -> Config:
 
 
 def _device(cfg: Config) -> AdbDevice:
-    return AdbDevice(cfg.device.serial, cfg.device.adb_path)
+    return AdbDevice(cfg.device.serial, cfg.device.adb_path, ui_backend=cfg.device.ui_backend,
+                     idle_timeout_ms=cfg.device.idle_timeout_ms)
+
+
+def _ui_reader(cfg: Config) -> tuple[str, bool]:
+    """(keterangan cara baca layar, siap?) untuk doctor."""
+    if cfg.device.ui_backend == "cli":
+        return 'uiautomator dump (ui_backend = "cli")', True
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+        return f"uiautomator2 {version('uiautomator2')} (server dijalankan di HP selama sesi)", True
+    except PackageNotFoundError:
+        if cfg.device.ui_backend == "uiautomator2":
+            return 'paket uiautomator2 BELUM TERPASANG (ui_backend = "uiautomator2")', False
+        return "uiautomator dump (paket uiautomator2 tidak terpasang)", True
 
 
 def _notifier(cfg: Config) -> Notifier:
@@ -58,6 +72,9 @@ def cmd_doctor(args) -> int:
     except AdbError as e:
         print(f"Device     : GAGAL — {e}")
         return 2
+    reader, reader_ok = _ui_reader(cfg)
+    ok &= reader_ok
+    print(f"Baca layar : {reader}")
     mps = sorted({s.marketplace for s in cfg.stores}) or list(REGISTRY)
     for mp in mps:
         p = get_plugin(mp, cfg.marketplaces.get(mp))
@@ -101,29 +118,32 @@ def _collect(cfg: Config, args) -> int:
             return 2
     db = Storage(cfg.storage.db_url)
     rc = 0
-    for mp in mps:
-        stores = cfg.stores_for(mp)
-        if args.store:
-            stores = [s for s in stores if s.key in args.store]
-        if args.max_stores:
-            stores = stores[: args.max_stores]
-        if not stores:
-            print(f"{mp}: tidak ada toko di config, dilewati.")
-            continue
-        plugin = get_plugin(mp, cfg.marketplaces.get(mp))
-        if args.dry_run:
-            print(f"{mp}: {len(stores)} toko -> " + ", ".join(s.key for s in stores))
-            continue
-        col = Collector(cfg, dev, db, plugin, Pacer(cfg.pacing), _notifier(cfg),
-                        device_name=cfg.device.serial or "default")
-        res = col.run(stores, force=args.force)
-        print(f"{mp}: status={res.status} halaman={res.pages} kartu={res.cards} {res.note}")
-        for s in res.stores:
-            if s.status != "ok":
-                print(f"   - {s.store.key}: {s.status} {s.detail}")
-        if res.status.startswith("stopped"):
-            rc = 3
-            break  # berhenti total: jangan lanjut ke marketplace lain setelah CAPTCHA/peringatan
+    try:
+        for mp in mps:
+            stores = cfg.stores_for(mp)
+            if args.store:
+                stores = [s for s in stores if s.key in args.store]
+            if args.max_stores:
+                stores = stores[: args.max_stores]
+            if not stores:
+                print(f"{mp}: tidak ada toko di config, dilewati.")
+                continue
+            plugin = get_plugin(mp, cfg.marketplaces.get(mp))
+            if args.dry_run:
+                print(f"{mp}: {len(stores)} toko -> " + ", ".join(s.key for s in stores))
+                continue
+            col = Collector(cfg, dev, db, plugin, Pacer(cfg.pacing), _notifier(cfg),
+                            device_name=cfg.device.serial or "default")
+            res = col.run(stores, force=args.force)
+            print(f"{mp}: status={res.status} halaman={res.pages} kartu={res.cards} {res.note}")
+            for s in res.stores:
+                if s.status != "ok":
+                    print(f"   - {s.store.key}: {s.status} {s.detail}")
+            if res.status.startswith("stopped"):
+                rc = 3
+                break  # berhenti total: jangan lanjut ke marketplace lain setelah CAPTCHA/peringatan
+    finally:
+        dev.close()  # matikan server uiautomator2 di HP
     return rc
 
 
@@ -180,7 +200,10 @@ def cmd_capture(args) -> int:
     os.makedirs(args.out, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
     base = os.path.join(args.out, f"{args.name}_{stamp}")
-    xml = dev.dump_ui()
+    try:
+        xml = dev.dump_ui()
+    finally:
+        dev.close()
     with open(base + ".xml", "w", encoding="utf-8") as f:
         f.write(xml)
     with open(base + ".png", "wb") as f:
@@ -321,21 +344,24 @@ def _job_collect(cfg: Config, job: str, plan, force: bool) -> int:
     db = Storage(cfg.storage.db_url)
     cls = _job_classes()[job]
     rc = 0
-    for mp, targets in plan.items():
-        if not targets:
-            continue
-        sess = cls(cfg, dev, db, get_plugin(mp, cfg.marketplaces.get(mp)), Pacer(cfg.pacing), _notifier(cfg),
-                   device_name=cfg.device.serial or "default")
-        res = sess.run(targets, force=force)
-        print(f"{job}/{mp}: status={res.status} halaman={res.pages} data={res.cards} {res.note}")
-        for s in res.stores:
-            if s.status != "ok":
-                print(f"   - {s.store.key}: {s.status} {s.detail}")
-        for a in res.alerts:
-            print(f"   ! {a}")
-        if res.status.startswith("stopped"):
-            rc = 3
-            break
+    try:
+        for mp, targets in plan.items():
+            if not targets:
+                continue
+            sess = cls(cfg, dev, db, get_plugin(mp, cfg.marketplaces.get(mp)), Pacer(cfg.pacing), _notifier(cfg),
+                       device_name=cfg.device.serial or "default")
+            res = sess.run(targets, force=force)
+            print(f"{job}/{mp}: status={res.status} halaman={res.pages} data={res.cards} {res.note}")
+            for s in res.stores:
+                if s.status != "ok":
+                    print(f"   - {s.store.key}: {s.status} {s.detail}")
+            for a in res.alerts:
+                print(f"   ! {a}")
+            if res.status.startswith("stopped"):
+                rc = 3
+                break
+    finally:
+        dev.close()  # matikan server uiautomator2 di HP
     return rc
 
 

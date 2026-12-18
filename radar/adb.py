@@ -1,18 +1,33 @@
 """Lapisan eksekusi ADB (tanpa root): dump UI, screencap, tap/swipe, buka deep link.
 
 Semua perintah lewat binary `adb` resmi. Device bisa USB (serial) atau TCP (100.x.y.z:5555 lewat Tailscale).
+
+Pembacaan layar (dump UI) punya dua cara, dipilih lewat `[device] ui_backend`:
+- `uiautomator dump` bawaan Android: tidak butuh apa-apa, tetapi menolak membaca layar yang tidak pernah diam
+  ("could not get idle state"), mis. halaman toko yang memutar video Live atau hitung mundur flash sale.
+- paket Python `uiautomator2`: menjalankan server kecil di HP (`u2.apk` di /data/local/tmp, lewat app_process,
+  tidak dipasang sebagai aplikasi) selama sesi. Pustaka AndroidX di dalamnya hanya mencatat peringatan bila
+  layar tidak diam lalu tetap membaca. Server dimatikan lagi lewat `close()`.
 """
 from __future__ import annotations
 
 import logging
+import os
+import random
 import re
 import shlex
+import shutil
 import subprocess
 import time
 from dataclasses import dataclass
-from typing import Optional, Protocol
+from typing import Any, Optional, Protocol
 
 log = logging.getLogger(__name__)
+
+UI_BACKENDS = ("auto", "uiautomator2", "cli")
+# Lokasi bawaan uiautomator2 (/data/local/tmp/u2.apk, izin 777) dikenal luas dan bisa dicek aplikasi yang mencari
+# jejak otomasi. Folder 0700 milik user shell tidak bisa dibuka aplikasi, jadi isinya tidak bisa dicek.
+U2_DEVICE_DIR = "/data/local/tmp/.radar"
 
 
 class AdbError(RuntimeError):
@@ -45,11 +60,21 @@ class Device(Protocol):
 
 
 class AdbDevice:
-    def __init__(self, serial: Optional[str] = None, adb_path: str = "adb", timeout_s: float = 30.0):
+    def __init__(self, serial: Optional[str] = None, adb_path: str = "adb", timeout_s: float = 30.0,
+                 ui_backend: str = "cli", idle_timeout_ms: int = 1500):
+        """ui_backend: "cli" = `uiautomator dump`; "uiautomator2" = wajib server uiautomator2;
+        "auto" = uiautomator2 bila paketnya terpasang dan servernya bisa jalan, selain itu `uiautomator dump`.
+        idle_timeout_ms: batas tunggu layar diam sebelum tiap baca lewat uiautomator2."""
+        if ui_backend not in UI_BACKENDS:
+            raise ValueError(f"ui_backend harus salah satu dari {', '.join(UI_BACKENDS)}, bukan {ui_backend!r}")
         self.serial = serial
         self.adb_path = adb_path
         self.timeout_s = timeout_s
+        self.ui_backend = ui_backend
+        self.idle_timeout_ms = idle_timeout_ms
         self._size: Optional[tuple[int, int]] = None
+        self._u2: Any = None                       # uiautomator2.Device selama servernya jalan
+        self._u2_off = ui_backend == "cli"         # True = baca layar dengan `uiautomator dump`
 
     # ------------------------------------------------------------ raw
     def _cmd(self, *args: str) -> list[str]:
@@ -88,17 +113,102 @@ class AdbDevice:
 
     # ------------------------------------------------------------ observasi
     def dump_ui(self) -> str:
+        d = self._u2_device()
+        if d is not None:
+            return self._u2_dump(d)
+        return self._cli_dump()
+
+    def _cli_dump(self) -> str:
         path = "/sdcard/radar_dump.xml"
         for attempt in range(3):
-            out = self.shell(f"uiautomator dump {path}", timeout=45)
+            # 2>&1: pesan galat uiautomator ditulis ke stderr; tanpa ini alasannya tidak terlihat di log
+            out = self.shell(f"uiautomator dump {path} 2>&1", timeout=45)
             if "dumped to" in out.lower():
                 xml = self._run("exec-out", "cat", path)
                 if "<hierarchy" in xml:
                     return xml
-            # "could not get idle state" sering muncul saat animasi; tunggu lalu ulang
+            # "could not get idle state" = layar tidak pernah diam 1 detik (video, hitung mundur, animasi);
+            # "null root node" = layar mati atau sedang transisi. Tunggu lalu ulang.
             log.info("uiautomator dump belum berhasil (%s), ulang...", out.strip()[:80])
             time.sleep(1.5 + attempt)
         return ""
+
+    # ------------------------------------------------------------ uiautomator2
+    def _u2_device(self) -> Any:
+        """Server uiautomator2 di HP, dinyalakan sekali lalu dipakai sampai close().
+        None = baca layar dengan `uiautomator dump`."""
+        if self._u2 is not None or self._u2_off:
+            return self._u2
+        try:
+            import uiautomator2
+        except ImportError as e:
+            if self.ui_backend == "uiautomator2":
+                raise AdbError('ui_backend = "uiautomator2", tetapi paket uiautomator2 belum terpasang '
+                               "(pip install -r requirements.txt)") from e
+            log.info("Paket uiautomator2 tidak terpasang; layar dibaca dengan 'uiautomator dump'.")
+            self._u2_off = True
+            return None
+        exe = shutil.which(self.adb_path)
+        if exe:  # adbutils (dipakai uiautomator2) memakai binary adb yang sama dengan radar
+            os.environ.setdefault("ADBUTILS_ADB_PATH", exe)
+        os.environ.setdefault("U2_APK_PATH", f"{U2_DEVICE_DIR}/u2.apk")
+        # Server mendengarkan di semua antarmuka tanpa autentikasi (tidak ada opsi bind ke localhost): hidupkan
+        # hanya selama sesi, di port acak, bukan 9008 yang dikenal luas.
+        port = random.SystemRandom().randint(20000, 60000)
+        try:
+            # Sisa server dari sesi yang terputus memegang UiAutomation ("already registered"): hentikan dulu.
+            # Pola '[c]om...' agar pkill -f tidak ikut mencocokkan (dan membunuh) baris perintah shell ini sendiri.
+            self.shell(f"mkdir -p {U2_DEVICE_DIR} && chmod 700 {U2_DEVICE_DIR}; "
+                       "pkill -f '[c]om.github.uiautomator2.Console'; true")
+            d = uiautomator2.connect(self.serial, port=port, timeout=self.timeout_s)
+            d.start_uiautomator()
+        except Exception as e:  # paket pihak ketiga: jenis galatnya beragam
+            if self.ui_backend == "uiautomator2":
+                raise AdbError(f"Server uiautomator2 gagal dijalankan di HP: {e}") from e
+            log.warning("Server uiautomator2 gagal dijalankan (%s); layar dibaca dengan 'uiautomator dump'.", e)
+            self._u2_off = True
+            return None
+        self._u2_limit_idle_wait(d)
+        self._u2 = d
+        log.info("Layar dibaca lewat uiautomator2; servernya jalan di HP sampai sesi selesai.")
+        return d
+
+    def _u2_limit_idle_wait(self, d: Any) -> None:
+        """AndroidX menunggu layar diam sampai 10 detik sebelum tiap baca. Di halaman yang tidak pernah diam
+        (video Live, hitung mundur) setiap baca jadi makan 10 detik penuh; batasi tunggunya."""
+        try:
+            conf = d.jsonrpc.getConfigurator()
+            keys = [k for k in conf if "waitforidle" in k.lower()]
+            if keys:
+                for k in keys:
+                    conf[k] = int(self.idle_timeout_ms)
+                d.jsonrpc.setConfigurator(conf)
+        except Exception as e:  # versi server lama tanpa RPC ini: tetap jalan, hanya lebih lambat
+            log.info("waitForIdleTimeout uiautomator2 tidak bisa diatur (%s); tiap baca bisa sampai 10 detik.", e)
+
+    def _u2_dump(self, d: Any) -> str:
+        try:
+            # Hanya jendela aktif, sama seperti `uiautomator dump`: parser & pengaman dibuat untuk bentuk itu.
+            return d.dump_hierarchy(compressed=False, root_in_active=True)
+        except Exception as e:
+            log.warning("Baca layar lewat uiautomator2 gagal: %s", e)
+            return ""
+
+    def close(self) -> None:
+        """Matikan server uiautomator2 di HP bila tadi dinyalakan. Aman dipanggil berkali-kali."""
+        d, self._u2 = self._u2, None
+        if d is None:
+            return
+        try:
+            d.stop_uiautomator()
+        except Exception as e:
+            log.warning("Server uiautomator2 di HP gagal dimatikan: %s", e)
+        try:
+            # server selalu membuat folder kosong /data/local/tmp/u2 (izin 777, mudah dicek aplikasi lain):
+            # hapus lagi; rmdir hanya menghapus folder yang kosong
+            self.shell("rmdir /data/local/tmp/u2 2>/dev/null; true")
+        except AdbError as e:
+            log.debug("Folder /data/local/tmp/u2 tidak bisa dihapus: %s", e)
 
     def screencap(self) -> bytes:
         return self._run("exec-out", "screencap", "-p", binary=True, timeout=45)

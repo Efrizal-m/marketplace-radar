@@ -292,6 +292,13 @@ CAPTCHA_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierar
 <node index="1" text="Geser kepingan puzzle untuk melanjutkan" resource-id="" class="android.widget.TextView" package="{pkg}" content-desc="" clickable="false" selected="false" bounds="[100,700][980,760]" />
 </node></hierarchy>"""
 
+# Halaman yang masih dimuat (seperti Shopee/Tokopedia asli di HP murah): bar judul + spinner, tanpa teks sama sekali.
+LOADING_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="{pkg}" content-desc="" clickable="false" selected="false" bounds="[0,0][1080,2400]">
+<node index="0" text="" resource-id="" class="android.widget.ImageButton" package="{pkg}" content-desc="" clickable="true" selected="false" bounds="[6,110][122,258]" />
+<node index="1" text="" resource-id="" class="android.widget.ProgressBar" package="{pkg}" content-desc="" clickable="false" selected="false" bounds="[477,1213][603,1339]" />
+</node></hierarchy>"""
+
 LOGIN_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
 <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="{pkg}" content-desc="" clickable="false" selected="false" bounds="[0,0][1080,2400]">
 <node index="0" text="Log in" resource-id="" class="android.widget.TextView" package="{pkg}" content-desc="" clickable="false" selected="false" bounds="[100,300][980,380]" />
@@ -308,7 +315,7 @@ class FakeDevice:
     def __init__(self, marketplace: str, stores: dict[str, tuple[str, list[FakeProduct]]],
                  interrupt_at_dump: Optional[int] = None, interrupt: str = "captcha",
                  battery: int = 80, temp: float = 33.0, keyguard: bool = False,
-                 screen_on: bool = True, screen_off_after_dump: Optional[int] = None):
+                 screen_on: bool = True, screen_off_after_dump: Optional[int] = None, load_dumps: int = 0):
         self.mp = marketplace
         self.pkg = PACKAGES[marketplace]
         self.stores = stores                     # url -> (nama toko, produk terbaru dulu)
@@ -325,6 +332,8 @@ class FakeDevice:
         self.screen_off_after_dump = screen_off_after_dump
         self.wakes = 0
         self.last_xml = ""
+        self.load_dumps = load_dumps             # sekian dump pertama setelah buka link / pindah layar = spinner
+        self.loading_left = 0
 
     # -- Device protocol
     def dump_ui(self) -> str:
@@ -337,6 +346,9 @@ class FakeDevice:
             return (CAPTCHA_XML if self.interrupt == "captcha" else LOGIN_XML if self.interrupt == "login" else "").format(pkg=self.pkg)
         if not self.current:
             return ""
+        if self.loading_left > 0:
+            self.loading_left -= 1
+            return LOADING_XML.format(pkg=self.pkg)
         name, prods = self.stores[self.current]
         self.last_xml = RENDER[self.mp](self.screen, name, prods, self.offset)
         return self.last_xml
@@ -359,6 +371,7 @@ class FakeDevice:
         self.current = url
         self.screen = "home"
         self.offset = 0
+        self.loading_left = self.load_dumps
 
     def force_stop(self, package: str) -> None:
         self.screen = "none"
@@ -397,3 +410,5 @@ class FakeDevice:
             self.screen = "sort_sheet_selected"
         elif label == "Terapkan" and s == "sort_sheet_selected":
             self.screen, self.offset = "newest", 0
+        if self.screen != s:
+            self.loading_left = self.load_dumps  # layar baru dimuat dulu

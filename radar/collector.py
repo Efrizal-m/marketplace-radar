@@ -14,7 +14,7 @@ from .cards import ProductCard
 from .marketplaces import NavigationError, Store
 from .session import (BaseSession, HardStop, Observation, QuotaReached, RunResult, SoftSkip,  # noqa: F401
                       StoreResult)
-from .uixml import all_labels
+from .uixml import all_labels, find_by_text
 
 log = logging.getLogger(__name__)
 
@@ -32,13 +32,20 @@ class Collector(BaseSession):
         self.max_pages = self.cfg.limits.max_pages_per_store or self.plugin.max_pages_per_store
 
     # kompatibel dengan kode lama
-    def observe(self, store, label, expect_cards=False, screenshot=None):  # type: ignore[override]
-        obs: Observation = super().observe(store, label, expect_cards, screenshot)
+    def observe(self, store, label, expect_cards=False, screenshot=None, xml=None):  # type: ignore[override]
+        obs: Observation = super().observe(store, label, expect_cards, screenshot, xml=xml)
         return obs.root, obs.cards, obs.shot
 
     def navigate_to_newest(self, store: Store) -> None:
-        for i, step in enumerate(self.plugin.nav_steps):
-            root, _, _ = self.observe(store, f"nav{i}")
+        steps = self.plugin.nav_steps
+        for i, step in enumerate(steps):
+            rest = steps[i:]
+            # Tunggu sampai salah satu tombol yang tersisa muncul. Kartu produk saja baru dianggap "siap" bila tidak
+            # ada langkah wajib lagi: tab Toko Shopee juga berisi kartu, padahal tab Produk belum diketuk.
+            need_button = any(not s.optional for s in rest)
+            xml = self.wait_ready(lambda root, cards, rest=rest, need_button=need_button:
+                                  any(find_by_text(root, s.pattern) for s in rest) or (bool(cards) and not need_button))
+            root, _, _ = self.observe(store, f"nav{i}", xml=xml)
             if not self.tap_text(root, step.pattern):
                 if step.optional:
                     continue
@@ -58,7 +65,9 @@ class Collector(BaseSession):
         quota_hit: Optional[QuotaReached] = None
         for page in range(1, self.max_pages + 1):
             try:
-                root, cards, shot = self.observe(store, f"p{page}", expect_cards=True)
+                # daftar Terbaru dimuat ulang setelah tap: tunggu kartunya (layar berikutnya sudah termuat saat scroll)
+                xml = self.wait_ready(lambda root, cards: bool(cards)) if page == 1 else None
+                root, cards, shot = self.observe(store, f"p{page}", expect_cards=True, xml=xml)
             except QuotaReached as e:
                 quota_hit = e      # simpan yang sudah terbaca, lalu hentikan run
                 break

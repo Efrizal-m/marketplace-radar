@@ -135,6 +135,10 @@ class PacingConfig:
     store_pause_max_s: float = 60.0
     tap_jitter_px: int = 12
     swipe_duration_ms: tuple[int, int] = (350, 750)
+    # Tunggu halaman termuat setelah buka link / tap navigasi (HP murah: 10–16 detik untuk halaman toko).
+    # Layar dibaca ulang tiap load_poll_s sampai tombol/kartu yang dicari muncul; 0 = tidak menunggu.
+    load_timeout_s: float = 30.0
+    load_poll_s: float = 2.0
 
 
 class Pacer:

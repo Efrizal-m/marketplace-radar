@@ -35,9 +35,11 @@ Pengendali (laptop / VPS)
 
 ## 1. Status prototype: apa yang sudah teruji dan apa yang harus kamu cek
 
-**Sudah teruji otomatis (113 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
+**Sudah teruji otomatis (123 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
 
 - Navigasi: buka link toko → tab *Produk* → urutan *Terbaru* (Tokopedia/Blibli lewat *Urutkan* → *Terbaru* → *Terapkan*).
+  Halaman yang lambat termuat ditunggu (layar dibaca ulang sampai tombol/kartu muncul, maks. 30 detik) tanpa
+  menambah hitungan kuota; halaman yang tidak pernah termuat dilewati, bukan dikira layar hitam.
   Setiap tap harus jatuh di dalam tombol agar layar berpindah, termasuk variasi koordinat acak.
 - Pembacaan kartu produk dari XML: judul, harga (termasuk harga Shopee yang dipecah `Rp` + `35.000`), harga coret,
   terjual (`10RB+`, `1,2RB`, `250+ terjual`, `terjual 1 rb+`, `Terjual 1,2 rb`), rating, ulasan `(120)`, lokasi, label iklan.
@@ -92,7 +94,8 @@ docs/                  contoh_laporan.html (model 3) dan contoh_<model>.html (mo
 ## 3. Setup di laptop
 
 ### 3.1 Kebutuhan
-- **Python 3.11+** (radar hanya memakai pustaka standar; Pillow opsional tapi disarankan).
+- **Python 3.11+** (inti radar hanya memakai pustaka standar). Paket di `requirements.txt` opsional tapi disarankan:
+  Pillow (gambar kartu, deteksi layar hitam) dan **uiautomator2** (membaca layar yang tidak pernah diam, lihat 4.1).
 - **Android platform-tools** (`adb`): unduh dari situs Android Developers, lalu tambahkan foldernya ke PATH.
   Linux: `sudo apt install adb`; macOS: `brew install android-platform-tools`.
 - **HP Android cadangan** (laporan menyarankan HP khusus, bukan HP utama) dengan aplikasi Shopee, Tokopedia, Blibli terpasang.
@@ -160,6 +163,38 @@ category = "dapur"
    Data mentah ada di `data/raw/shopee/<tanggal>/<toko>/` (XML + screenshot tiap layar) untuk dicek.
 
 Ulangi untuk Tokopedia (`-m tokopedia`) dan Blibli (`-m blibli`).
+
+### 4.1 Cara radar membaca layar (`[device] ui_backend`)
+`uiautomator dump` bawaan Android hanya mau membaca layar yang sudah **diam 1 detik**. Halaman toko asli sering tidak
+pernah diam: video Live di kepala toko Shopee, hitung mundur flash sale yang berganti tiap detik, dan halaman
+Tokopedia yang sudah termuat penuh. Hasilnya `ERROR: could not get idle state` terus-menerus (teruji di HP asli,
+18 Des 2026: hampir semua baca gagal, sedangkan layar Pengaturan yang statis terbaca dalam 2,6 detik).
+
+Karena itu radar memakai paket Python **uiautomator2** bila terpasang (`ui_backend = "auto"`, default):
+- Paket ini mengirim server kecil (`u2.apk`) ke `/data/local/tmp` di HP dan menjalankannya lewat `app_process`
+  (**tidak dipasang sebagai aplikasi**). Pustaka AndroidX di dalamnya hanya mencatat peringatan bila layar tidak
+  diam, lalu tetap membaca; lama tunggu layar diam dibatasi `idle_timeout_ms` (1500).
+- Server hidup selama sesi dan dimatikan lagi di akhir `collect`/`capture`. Selama itu akses aksesibilitas
+  (UiAutomation) aktif terus, bukan sesaat per baca seperti `uiautomator dump`, sehingga lebih mudah terlihat
+  oleh aplikasi yang memeriksanya.
+- Pengerasan dari radar: `u2.apk` disimpan di `/data/local/tmp/.radar/` (izin 700, isinya tidak bisa dicek aplikasi
+  lain; lokasi bawaan `/data/local/tmp/u2.apk` berizin 777 dan dikenal luas), server memakai **port acak** per sesi
+  (bukan 9008), dan sisa server dari sesi yang terputus dihentikan dulu.
+- **Sisa risiko:** server tidak punya autentikasi dan tidak bisa diikat ke localhost, jadi selama sesi ia bisa
+  dihubungi dari jaringan yang sama dengan HP (Wi-Fi, tailnet). Pakai Wi-Fi yang kamu percaya (tanpa tamu), atau
+  data seluler (koneksi masuk dari internet umumnya diblok operator; hanya perangkat tailnet-mu yang bisa masuk).
+- Bila paketnya tidak ada atau servernya gagal jalan, radar kembali ke `uiautomator dump` (`"auto"`).
+  `ui_backend = "uiautomator2"` mewajibkannya, `"cli"` selalu memakai `uiautomator dump`. `radar doctor`
+  menampilkan cara baca yang dipakai.
+
+Hasil uji HP asli (Infinix SMART 10, Android 15, 18 Des 2026):
+- **Shopee 3.87**: jalan penuh lewat uiautomator2 (tab Produk → Terbaru → 3 layar, ±65 detik dan ±9 mAh per toko).
+  Judul diawali `00` (lencana gambar *Star+*) dan tiap kartu memuat rating toko `4.8 Penilaian Toko`; keduanya
+  sudah ditangani di aturan kartu Shopee (`title_strip_patterns`, `ignore_patterns`).
+- **Tokopedia 45.4**: halaman toko terbuka langsung di tab Produk, tetapi **teks kartu, tab, dan tombol urutan tidak
+  diekspos ke aksesibilitas sama sekali** (node kosong; hanya `product cover image`, `add to cart button`), baik
+  lewat `uiautomator dump` maupun uiautomator2, juga bila aksesibilitas aktif sebelum aplikasi dibuka. Tokopedia
+  belum bisa dibaca radar; butuh pembaca berbasis screenshot (OCR).
 
 ---
 
@@ -287,7 +322,8 @@ Jangan membuka port 8080/5555 di firewall VPS (`sudo ufw deny 5555; sudo ufw den
 | Gejala | Penyebab & langkah |
 |---|---|
 | `Device tidak siap` | kabel/USB debugging belum diizinkan; di VPS: `adb connect` ulang, cek Tailscale, ulangi `adb tcpip 5555` setelah HP reboot |
-| `uiautomator gagal membaca layar` | animasi terus berjalan: matikan animasi di Opsi pengembang |
+| `layar tidak terbaca padahal tidak hitam` | halaman belum termuat setelah `load_timeout_s`, atau `uiautomator dump` gagal: lihat PNG `_dumpfail`; pasang uiautomator2 (4.1), matikan animasi di Opsi pengembang |
+| `could not get idle state` (log) | layar tidak pernah diam (video Live, hitung mundur): pakai uiautomator2 (4.1) |
 | `Tidak menemukan '^Terbaru$'` | teks tombol berbeda: `capture` lalu sesuaikan `nav_steps` |
 | `tidak ada kartu produk terbaca` | struktur kartu berbeda: `capture` + `parse-xml`, sesuaikan `card_rules` |
 | `Masih masa jeda setelah 'captcha'` | buka HP, cek aplikasi normal kembali, lalu `collect --force` |

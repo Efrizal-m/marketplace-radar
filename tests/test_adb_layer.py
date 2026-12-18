@@ -1,9 +1,14 @@
 """Uji AdbDevice dengan binary `adb` palsu (menguji perintah yang dikirim & parsing output dumpsys)."""
+import os
 import stat
 import sys
 import textwrap
+import types
 
-from radar.adb import AdbDevice
+import pytest
+
+from radar.adb import AdbDevice, AdbError
+from radar.config import load_config
 
 FAKE_ADB = textwrap.dedent('''\
     #!{py}
@@ -76,3 +81,128 @@ def test_adb_commands_and_parsing(tmp_path, monkeypatch):
     assert "-d 'https://shopee.co.id/toko_a?x=1&y=2' -p com.shopee.id" in am
     assert any("input tap 10 20" in c for c in calls)
     assert any("input swipe 1 2 3 4 500" in c for c in calls)
+
+
+# ---------------------------------------------------------------- pembaca layar uiautomator2 (paket tiruan)
+U2_XML = ('<?xml version="1.0"?><hierarchy rotation="0"><node text="dari u2" package="com.shopee.id" '
+          'bounds="[0,0][1,1]"/></hierarchy>')
+
+
+class FakeU2Device:
+    """Meniru uiautomator2.Device: server, configurator (tunggu layar diam), dump, stop."""
+
+    def __init__(self, calls):
+        self.calls = calls
+        self.conf = {"waitForIdleTimeout": 10000, "waitForSelectorTimeout": 0}
+        dev = self
+
+        class RPC:
+            def getConfigurator(self):
+                return dict(dev.conf)
+
+            def setConfigurator(self, conf):
+                dev.conf = conf
+
+        self.jsonrpc = RPC()
+
+    def start_uiautomator(self):
+        self.calls.append("start")
+
+    def dump_hierarchy(self, compressed=False, pretty=False, max_depth=None, root_in_active=None):
+        self.calls.append(("dump", compressed, root_in_active))
+        return U2_XML
+
+    def stop_uiautomator(self):
+        self.calls.append("stop")
+
+
+def _fake_u2(monkeypatch, connect_error=None):
+    calls: list = []
+    dev = FakeU2Device(calls)
+    mod = types.ModuleType("uiautomator2")
+
+    def connect(serial=None, port=9008, timeout=None):
+        calls.append(("connect", serial, timeout))
+        calls.append(("port", port))
+        if connect_error:
+            raise connect_error
+        return dev
+
+    mod.connect = connect
+    monkeypatch.setitem(sys.modules, "uiautomator2", mod)
+    return dev, calls
+
+
+def _adb_calls(log):
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def test_uiautomator2_reader_started_once_and_stopped(tmp_path, monkeypatch):
+    adb, log = _setup(tmp_path, monkeypatch)
+    for var in ("ADBUTILS_ADB_PATH", "U2_APK_PATH"):
+        monkeypatch.setenv(var, "x")
+        monkeypatch.delenv(var)                          # dipulihkan (tidak ada) setelah test
+    u2dev, calls = _fake_u2(monkeypatch)
+    d = AdbDevice("100.64.0.5:5555", adb_path=adb, ui_backend="auto", idle_timeout_ms=1200)
+    assert "dari u2" in d.dump_ui() and "dari u2" in d.dump_ui()
+    assert [c for c in calls if c[0] == "connect"] == [("connect", "100.64.0.5:5555", 30.0)]  # server sekali
+    assert calls.count("start") == 1
+    assert ("dump", False, True) in calls                # hanya jendela aktif, seperti `uiautomator dump`
+    assert u2dev.conf["waitForIdleTimeout"] == 1200      # tunggu layar diam dibatasi
+    assert os.environ["ADBUTILS_ADB_PATH"] == adb        # adbutils memakai binary adb yang sama
+    # server di port acak (bukan 9008 yang dikenal), APK di folder 0700 yang tidak bisa dibuka aplikasi lain
+    port = [c[1] for c in calls if c[0] == "port"][0]
+    assert port != 9008 and 20000 <= port <= 60000
+    assert os.environ["U2_APK_PATH"] == "/data/local/tmp/.radar/u2.apk"
+    shell = [c for c in _adb_calls(log) if "mkdir -p /data/local/tmp/.radar" in c]
+    assert shell and "chmod 700" in shell[0] and "pkill -f '[c]om.github.uiautomator2.Console'" in shell[0]
+    d.close()
+    d.close()
+    assert calls.count("stop") == 1
+    assert len([c for c in _adb_calls(log) if "rmdir /data/local/tmp/u2" in c]) == 1  # folder kosong server dihapus
+    assert not any("uiautomator dump" in c for c in _adb_calls(log))
+
+
+def test_auto_falls_back_to_uiautomator_dump(tmp_path, monkeypatch):
+    adb, log = _setup(tmp_path, monkeypatch)
+    monkeypatch.setitem(sys.modules, "uiautomator2", None)  # paket tidak terpasang -> ImportError
+    d = AdbDevice("100.64.0.5:5555", adb_path=adb, ui_backend="auto")
+    assert "<hierarchy" in d.dump_ui()
+    # pesan galat uiautomator (stderr) ikut terbaca untuk log
+    assert any("uiautomator dump /sdcard/radar_dump.xml 2>&1" in c for c in _adb_calls(log))
+    d.close()
+
+    _, calls = _fake_u2(monkeypatch, connect_error=RuntimeError("UiAutomationService already registered"))
+    d = AdbDevice("100.64.0.5:5555", adb_path=adb, ui_backend="auto")
+    assert "<hierarchy" in d.dump_ui() and "<hierarchy" in d.dump_ui()
+    assert len([c for c in calls if c[0] == "connect"]) == 1   # tidak dicoba ulang tiap baca
+
+
+def test_uiautomator2_required_raises(tmp_path, monkeypatch):
+    adb, _ = _setup(tmp_path, monkeypatch)
+    monkeypatch.setitem(sys.modules, "uiautomator2", None)
+    with pytest.raises(AdbError, match="belum terpasang"):
+        AdbDevice("100.64.0.5:5555", adb_path=adb, ui_backend="uiautomator2").dump_ui()
+    _fake_u2(monkeypatch, connect_error=RuntimeError("boom"))
+    with pytest.raises(AdbError, match="gagal dijalankan"):
+        AdbDevice("100.64.0.5:5555", adb_path=adb, ui_backend="uiautomator2").dump_ui()
+
+
+def test_cli_backend_ignores_uiautomator2(tmp_path, monkeypatch):
+    adb, log = _setup(tmp_path, monkeypatch)
+    _, calls = _fake_u2(monkeypatch)
+    d = AdbDevice("100.64.0.5:5555", adb_path=adb, ui_backend="cli")
+    assert "<hierarchy" in d.dump_ui()
+    assert calls == [] and any("uiautomator dump" in c for c in _adb_calls(log))
+    with pytest.raises(ValueError):
+        AdbDevice(ui_backend="appium")
+
+
+def test_config_ui_backend_and_load_wait(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('[device]\nui_backend = "appium"\n')
+    with pytest.raises(ValueError, match="ui_backend"):
+        load_config(str(p))
+    p.write_text('[device]\nui_backend = "cli"\nidle_timeout_ms = 900\n[pacing]\nload_timeout_s = 0\n')
+    cfg = load_config(str(p))
+    assert (cfg.device.ui_backend, cfg.device.idle_timeout_ms, cfg.pacing.load_timeout_s) == ("cli", 900, 0)

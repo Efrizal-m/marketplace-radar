@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import math
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
@@ -203,15 +205,58 @@ class BaseSession:
         """Berapa 'konten' terbaca di layar (dipakai deteksi login wall: ada konten = bukan halaman login)."""
         return len(cards)
 
-    def observe(self, target, label: str, expect_cards: bool = False, screenshot: Optional[bool] = None) -> Observation:
-        q = self._quota_reason()
-        if q:
-            raise QuotaReached(f"{q} (berhenti di {target.key})")
+    def _peek(self) -> tuple[str, Optional[UiNode]]:
+        """Baca layar tanpa menyimpan file dan tanpa menghitung kuota (dipakai selama menunggu halaman)."""
         # Jeda antar aksi/toko bisa lebih lama dari batas layar mati bila HP tidak dicas; layar mati
         # memberi dump kosong + screenshot hitam yang dikira FLAG_SECURE (henti otomatis + jeda 48 jam).
         # WAKEUP tidak berefek bila layar sudah menyala.
         self.device.wake()
         xml = self.device.dump_ui()
+        try:
+            return xml, (parse_dump(xml) if xml else None)
+        except UiDumpError:
+            return xml, None
+
+    def wait_ready(self, ready: Callable[[UiNode, list[ProductCard]], bool],
+                   timeout_s: Optional[float] = None) -> Optional[str]:
+        """Baca ulang layar sampai `ready(root, kartu)` terpenuhi, atau sampai tampil layar yang harus ditangani
+        observe() (CAPTCHA, login, peringatan akun, toko tidak ada, galat jaringan). Kembalikan XML terakhir
+        untuk observe(xml=...); None bila menunggu dimatikan ([pacing] load_timeout_s = 0) atau kuota habis.
+
+        HP murah butuh 10–16 detik memuat halaman toko, lebih lama dari jeda antar aksi (2,5–7 detik): tanpa
+        menunggu, yang terbaca masih spinner/kerangka kosong. Bacaan selama menunggu tidak dihitung ke kuota
+        karena halamannya sama dan tidak ada permintaan baru ke marketplace."""
+        timeout = self.cfg.pacing.load_timeout_s if timeout_s is None else timeout_s
+        if not timeout or timeout <= 0 or self._quota_reason():
+            return None
+        poll = max(0.5, self.cfg.pacing.load_poll_s)
+        deadline = time.monotonic() + timeout
+        xml = ""
+        # batas jumlah baca juga (selain jam), supaya test dengan jeda palsu tetap selesai
+        for _ in range(math.ceil(timeout / poll) + 1):
+            xml, root = self._peek()
+            if root is not None:
+                cards = self.extractor.extract(root)
+                state, _ = self.detector.classify(root, self.content_count(root, cards))
+                if (state in HARD_STOP and state != ScreenState.BLANK) or \
+                        state in (ScreenState.NOT_FOUND, ScreenState.NETWORK_ERROR):
+                    return xml                      # jangan terus membaca layar CAPTCHA / login / galat
+                if state == ScreenState.OK and ready(root, cards):
+                    return xml
+            if time.monotonic() >= deadline:
+                break
+            self.pacer.sleep(poll)
+        log.info("Halaman belum siap setelah menunggu %.0f detik; dibaca apa adanya.", timeout)
+        return xml
+
+    def observe(self, target, label: str, expect_cards: bool = False, screenshot: Optional[bool] = None,
+                xml: Optional[str] = None) -> Observation:
+        """Baca layar (atau pakai `xml` dari wait_ready), hitung 1 halaman, simpan data mentah, cek pengaman."""
+        q = self._quota_reason()
+        if q:
+            raise QuotaReached(f"{q} (berhenti di {target.key})")
+        if xml is None:
+            xml, _ = self._peek()
         self._count_page()
         if self.cfg.storage.save_xml and xml:
             with open(self._raw_path(target, label, "xml"), "w", encoding="utf-8") as f:
@@ -225,14 +270,15 @@ class BaseSession:
         state, detail = self.detector.classify(root, n_content)
         shot_path = None
         if state == ScreenState.BLANK:
-            # Bedakan layar hitam sungguhan (FLAG_SECURE/HP mati) dari uiautomator yang sekadar gagal
-            # membaca layar karena animasi: bila screenshot jelas tidak hitam, target ini dilewati saja.
+            # Bedakan layar hitam sungguhan (FLAG_SECURE/HP mati) dari halaman yang belum termuat (spinner tanpa
+            # teks) atau uiautomator yang gagal membaca: bila screenshot jelas tidak hitam, target ini dilewati saja.
             png = self.device.screencap()
             if png and png_looks_blank(png) is False:
                 shot_path = self._raw_path(target, label + "_dumpfail", "png")
                 with open(shot_path, "wb") as f:
                     f.write(png)
-                raise SoftSkip("uiautomator gagal membaca layar (layar tidak hitam); coba matikan animasi di HP")
+                raise SoftSkip("layar tidak terbaca padahal tidak hitam (halaman belum termuat, atau uiautomator "
+                               "gagal membaca); lihat PNG mentah")
         want_shot = self.screenshots_enabled if screenshot is None else (screenshot and self.screenshots_enabled)
         if want_shot and state != ScreenState.BLANK:
             png = self.device.screencap()

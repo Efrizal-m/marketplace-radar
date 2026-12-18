@@ -38,7 +38,10 @@ class CardRules:
     """Aturan yang bisa di-tuning per marketplace (lewat config)."""
     min_title_len: int = 12
     title_resource_ids: tuple[str, ...] = ()       # bila diketahui, judul diambil dari resource-id ini
-    ignore_patterns: tuple[str, ...] = ()          # regex teks yang dianggap bukan judul
+    # regex teks yang diabaikan: bukan judul, dan tidak dibaca sebagai terjual/rating/ulasan
+    # (mis. "4.8 Penilaian Toko" = rating TOKO di kartu Shopee, bukan rating produk)
+    ignore_patterns: tuple[str, ...] = ()
+    title_strip_patterns: tuple[str, ...] = ()     # regex yang dibuang dari judul (mis. sisa lencana "Star+")
     ad_patterns: tuple[str, ...] = (r"^(ad|ads|iklan)$",)
     min_card_height: int = 120
     viewport_top: int = 0                           # abaikan kartu di atas garis ini (header/tab)
@@ -80,6 +83,12 @@ class CardExtractor:
         self.rules = rules or CardRules()
         self._ignore = [re.compile(p, re.I) for p in self.rules.ignore_patterns]
         self._ad = [re.compile(p, re.I) for p in self.rules.ad_patterns]
+        self._strip = [re.compile(p) for p in self.rules.title_strip_patterns]
+
+    def clean_title(self, title: str) -> str:
+        for rx in self._strip:
+            title = rx.sub("", title)
+        return title.strip()
 
     # -------------------------------------------------------------- helpers
     def _is_title(self, n: UiNode) -> bool:
@@ -138,9 +147,9 @@ class CardExtractor:
         titles = [n for n in texts if self._is_title(n)]
         if not titles:
             return None
-        title = max(titles, key=lambda n: len(n.label)).label
+        title_node = max(titles, key=lambda n: len(n.label))
         prices = _merge_split_prices(texts)
-        card = ProductCard(title=title, bounds=container.bounds,
+        card = ProductCard(title=self.clean_title(title_node.label), bounds=container.bounds,
                            raw_texts=[n.label for n in texts])
         if prices:
             card.price = min(prices)
@@ -148,7 +157,9 @@ class CardExtractor:
                 card.original_price = max(prices)
         for n in texts:
             lab = n.label
-            if n is titles[0] or lab == title:
+            if n is titles[0] or n is title_node or lab == title_node.label:
+                continue
+            if any(rx.search(lab) for rx in self._ignore):
                 continue
             if card.sold is None:
                 card.sold = tp.parse_sold(lab)
