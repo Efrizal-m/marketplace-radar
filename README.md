@@ -35,7 +35,7 @@ Pengendali (laptop / VPS)
 
 ## 1. Status prototype: apa yang sudah teruji dan apa yang harus kamu cek
 
-**Sudah teruji otomatis (111 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
+**Sudah teruji otomatis (113 test untuk seluruh 6 model, `pytest`) memakai HP tiruan** yang meniru layar toko ketiga aplikasi:
 
 - Navigasi: buka link toko → tab *Produk* → urutan *Terbaru* (Tokopedia/Blibli lewat *Urutkan* → *Terbaru* → *Terapkan*).
   Setiap tap harus jatuh di dalam tombol agar layar berpindah, termasuk variasi koordinat acak.
@@ -101,6 +101,7 @@ docs/                  contoh_laporan.html (model 3) dan contoh_<model>.html (mo
 1. Aktifkan **Opsi pengembang** (ketuk *Nomor build* 7x) → nyalakan **USB debugging**.
 2. Sambungkan ke laptop, terima dialog "Izinkan USB debugging".
 3. Matikan kunci layar (atau buka kunci sebelum run) dan nyalakan *Tetap aktif saat mengisi daya* (Opsi pengembang).
+   Radar menyalakan layar sendiri sebelum tiap sesi dan tiap pembacaan layar, tetapi tidak bisa membuka kunci layar.
 4. Opsional, membantu `uiautomator dump`: di Opsi pengembang set *Skala animasi* ke *Nonaktif*.
 5. Buka tiap aplikasi sekali secara manual, tutup pop-up awal (izin notifikasi, onboarding). Bila aplikasi meminta login
    untuk melihat toko, login manual dengan **akun uji coba milikmu sendiri** (laporan: jangan akun utama). Radar tidak pernah login.

@@ -168,6 +168,7 @@ class BaseSession:
         try:
             if not self.device.is_installed(self.plugin.package):
                 return f"Aplikasi {self.plugin.package} belum terpasang di HP."
+            self.device.wake()  # HP yang tidak dicas sudah mematikan layarnya saat jadwal mulai
             h = self.device.health()
         except AdbError as e:
             return f"ADB error: {e}"
@@ -206,6 +207,10 @@ class BaseSession:
         q = self._quota_reason()
         if q:
             raise QuotaReached(f"{q} (berhenti di {target.key})")
+        # Jeda antar aksi/toko bisa lebih lama dari batas layar mati bila HP tidak dicas; layar mati
+        # memberi dump kosong + screenshot hitam yang dikira FLAG_SECURE (henti otomatis + jeda 48 jam).
+        # WAKEUP tidak berefek bila layar sudah menyala.
+        self.device.wake()
         xml = self.device.dump_ui()
         self._count_page()
         if self.cfg.storage.save_xml and xml:

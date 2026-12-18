@@ -354,6 +354,9 @@ class FakeShop:
     def force_stop(self, package: str) -> None:
         self.stack = []
 
+    def wake(self) -> None:
+        pass  # layar simulator ini selalu menyala
+
     def back(self) -> None:
         if self.stack and self.stack[-1].get("sheet"):
             self.stack[-1]["sheet"] = False

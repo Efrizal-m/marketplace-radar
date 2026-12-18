@@ -87,6 +87,22 @@ def test_blank_screen_is_hard_stop(tmp_path):
     assert col.run([store("shopee", "dapurrapi", URL_A)]).status == "stopped:blank"
 
 
+def test_preflight_wakes_screen(tmp_path):
+    # HP tidak dicas: layar sudah mati saat jadwal mulai
+    dev = FakeDevice("shopee", _stores(), screen_on=False)
+    col, _ = make_collector(make_cfg(tmp_path), dev, "shopee", Clock())
+    assert col.preflight() is None and dev.health().screen_on
+
+
+def test_screen_off_mid_run_is_woken_not_hard_stop(tmp_path):
+    # layar mati sendiri saat jeda di tengah sesi: dibangunkan lagi, bukan dikira layar hitam (jeda 48 jam)
+    dev = FakeDevice("shopee", _stores(), screen_off_after_dump=3)
+    col, _ = make_collector(make_cfg(tmp_path), dev, "shopee", Clock())
+    res = col.run([store("shopee", "dapurrapi", URL_A)])
+    assert res.status == "ok", res
+    assert res.cards == 9 and dev.wakes >= dev.dumps
+
+
 def test_daily_quota(tmp_path):
     cfg = make_cfg(tmp_path, daily_page_quota=6)
     dev = FakeDevice("shopee", _stores())

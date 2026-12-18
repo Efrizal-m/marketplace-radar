@@ -307,7 +307,8 @@ class FakeDevice:
 
     def __init__(self, marketplace: str, stores: dict[str, tuple[str, list[FakeProduct]]],
                  interrupt_at_dump: Optional[int] = None, interrupt: str = "captcha",
-                 battery: int = 80, temp: float = 33.0, keyguard: bool = False):
+                 battery: int = 80, temp: float = 33.0, keyguard: bool = False,
+                 screen_on: bool = True, screen_off_after_dump: Optional[int] = None):
         self.mp = marketplace
         self.pkg = PACKAGES[marketplace]
         self.stores = stores                     # url -> (nama toko, produk terbaru dulu)
@@ -320,12 +321,18 @@ class FakeDevice:
         self.opened: list[str] = []
         self.interrupt_at_dump = interrupt_at_dump
         self.interrupt = interrupt
-        self.health_ = DeviceHealth(battery, temp, True, keyguard, self.pkg)
+        self.health_ = DeviceHealth(battery, temp, screen_on, keyguard, self.pkg)
+        self.screen_off_after_dump = screen_off_after_dump
+        self.wakes = 0
         self.last_xml = ""
 
     # -- Device protocol
     def dump_ui(self) -> str:
         self.dumps += 1
+        if not self.health_.screen_on:
+            return ""                            # layar mati: uiautomator tidak mendapat hierarki
+        if self.dumps == self.screen_off_after_dump:
+            self.health_.screen_on = False       # layar mati sendiri pada jeda sesudah dump ini
         if self.interrupt_at_dump and self.dumps >= self.interrupt_at_dump:
             return (CAPTCHA_XML if self.interrupt == "captcha" else LOGIN_XML if self.interrupt == "login" else "").format(pkg=self.pkg)
         if not self.current:
@@ -358,6 +365,10 @@ class FakeDevice:
 
     def back(self) -> None:
         pass
+
+    def wake(self) -> None:
+        self.wakes += 1
+        self.health_.screen_on = True
 
     def swipe(self, x1, y1, x2, y2, duration_ms=400) -> None:
         self.swipes.append((x1, y1, x2, y2, duration_ms))
