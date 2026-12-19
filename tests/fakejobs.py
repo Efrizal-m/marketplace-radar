@@ -30,6 +30,7 @@ class FakeReview:
     media: bool = False                 # kartu berisi video/foto pembeli (kartu lebih tinggi)
     update: Optional[str] = None        # Shopee "Update Penilaian": ulasan tambahan di kartu yang sama
     update_date: str = "07 Mar"
+    issues: Optional[str] = None        # Tokopedia "Kendala: ..." (pilihan pembeli)
 
 
 @dataclass
@@ -96,6 +97,8 @@ class FakeShop:
         self.reviews_offscreen = reviews_offscreen
         self.health_ = DeviceHealth(80, 33.0, True, False, self.pkg)
         self._hot: list[tuple[tuple[int, int, int, int], Optional[Callable], str]] = []
+        # elemen melayang/menempel (bilah Beli, bilah filter, "back to top"): menang atas isi di bawahnya saat di-tap
+        self._top_hot: list[tuple[tuple[int, int, int, int], Optional[Callable], str]] = []
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -121,6 +124,7 @@ class FakeShop:
     # ------------------------------------------------------------------ render
     def render(self) -> N:
         self._hot = []
+        self._top_hot = []
         root = N("android.widget.FrameLayout", b=(0, 0, W, H))
         s = self.cur
         kind = s["kind"]
@@ -128,6 +132,10 @@ class FakeShop:
             self._render_product(root, s)
         elif kind == "reviews" and self.mp == "shopee":
             self._render_reviews_shopee(root, s)
+        elif kind == "reviews" and self.mp == "blibli":
+            self._render_reviews_blibli(root, s)
+        elif kind == "reviews_web":
+            self._render_reviews_web(root, s)
         elif kind == "reviews":
             self._render_reviews(root, s)
         elif kind == "search":
@@ -162,6 +170,17 @@ class FakeShop:
             hdr = N(TV, self.L["reviews_header"], (170, y(rtop), 450, y(rtop + 60)))
             sv.children.append(self._hot_add(hdr, self._open_reviews, self.L["reviews_header"]))
             sv.children.append(N(TV, f"({len(it.reviews)})", (460, y(rtop), 560, y(rtop + 60))))
+        elif self.mp == "blibli":
+            # Blibli 15.0: judul "Ulasan produk" yang diketuk (tanpa Lihat semua); produk tanpa ulasan hanya punya
+            # bagian "Ulasan lain buat seller ini"
+            sy = rtop
+            if it.reviews:
+                hdr = N(TV, "Ulasan produk", (40, y(rtop), 700, y(rtop + 60)), rid="tv_rating_title")
+                sv.children.append(self._hot_add(hdr, self._open_reviews, "Ulasan produk"))
+                sv.children.append(N(TV, f"({len(it.reviews)})", (900, y(rtop), 1000, y(rtop + 60))))
+                sy = rtop + 260
+            sv.children.append(N(TV, "Ulasan lain buat seller ini", (40, y(sy), 700, y(sy + 60)),
+                                 rid="tv_rating_title"))
         else:
             sv.children.append(N(TV, self.L["reviews_header"], (40, y(rtop), 700, y(rtop + 60))))
             sv.children.append(self._button("Lihat Semua", (780, y(rtop), 1040, y(rtop + 60)), self._open_reviews))
@@ -419,6 +438,182 @@ class FakeShop:
                                              lambda: self._apply_stars(set(self.cur["picked"]) or None)))
             root.children.append(pop)
 
+    def _render_reviews_blibli(self, root: N, s: dict) -> None:
+        """Daftar "Ulasan Produk" ala Blibli 15.0: chip "Rating" membuka lembar pilihan tunggal ("1 Rating" +
+        RadioButton, "Lihat hasil"); tulisan chipnya tetap "Rating" (hanya status selected). Bintang yang tidak
+        punya ulasan: daftar lama tetap tampil. Tiap ulasan satu kartu cl_parent: RatingBar rb_quality (progres
+        2x bintang), "Warna: .. • Variasi: ..", teks (boleh kosong), "<tanggal> oleh <nama> • 4 ulasan"."""
+        it: FakeItem = self.items[s["url"]]
+        top, bottom = 860, 2295
+        stars = s.get("stars")
+        revs = [r for r in it.reviews if not stars or r.stars in stars]
+        root.children.append(N(TV, "Ulasan Produk", (160, 160, 430, 210)))
+        root.children.append(N(TV, f"{len(it.reviews)} reviews", (40, 440, 280, 480), rid="tv_review_quantity"))
+        chips = N(VG, b=(0, 540, W, 620), rid="rv_variant_filter")
+        for lab, x1, x2 in (("Video & Foto", 40, 350), ("Varian", 370, 560), ("Rating", 590, 780)):
+            main = N(VG, b=(x1, 540, x2, 620), rid="main", selected=lab == "Rating" and bool(stars),
+                     children=[N(TV, lab, (x1 + 20, 556, x2 - 40, 604), rid="tv_label",
+                                 selected=lab == "Rating" and bool(stars))])
+            chips.children.append(self._hot_add(main, self._open_star_popup if lab == "Rating" else None, lab))
+        root.children.append(chips)
+        lst = N("androidx.recyclerview.widget.RecyclerView", b=(0, top, W, bottom), scrollable=True,
+                rid="rv_reviews", clip=True)
+        off = s.get("offset", 0)
+        t = top - off
+        for r in revs:
+            kids = [N("android.widget.RatingBar", f"{2 * r.stars}.0", (40, t + 40, 280, t + 90), rid="rb_quality")]
+            yy = t + 110
+            if r.variant:
+                a, _, b2 = r.variant.partition(", ")
+                lab = f"Warna: {a} • Variasi: {b2}" if b2 else f"Variasi: {a}"
+                kids.append(N(TV, lab, (40, yy, 700, yy + 50), rid="tv_variant"))
+                yy += 70
+            if r.text and len(r.text) > 120 and id(r) not in s["expanded"]:
+                # 3 baris + tautan "… Selengkapnya" di ujung baris terakhir (terbuka di tempat bila diketuk)
+                kids.append(N(TV, r.text[:100] + " … Selengkapnya", (40, yy, 1040, yy + 150), rid="tv_comment_desc"))
+                link = (800, yy + 100, 1040, yy + 150)
+                if top < link[1] and link[3] < bottom:
+                    self._hot.append((link, (lambda k=id(r): s["expanded"].add(k)), "Selengkapnya"))
+                yy += 170
+            elif r.text:
+                body = max(1, -(-len(r.text) // 40)) * 50
+                kids.append(N(TV, r.text, (40, yy, 1040, yy + body), rid="tv_comment_desc"))
+                yy += body + 20
+            kids.append(N(TV, f"{r.date} oleh {r.name} • 4 ulasan", (40, yy, 1040, yy + 50), rid="tv_review_detail"))
+            yy += 90
+            lst.children.append(N(VG, b=(0, t, W, yy), rid="cl_parent", children=kids))
+            t = yy + 40
+        clamped = min(off, max(0, t + off + 30 - bottom))
+        if clamped != off:              # daftar berhenti di ujung isi
+            s["offset"] = clamped
+            root.children = []
+            self._hot, self._top_hot = [], []
+            return self._render_reviews_blibli(root, s)
+        root.children.append(lst)
+        for lab, x1, x2, rid in (("Paling membantu", 180, 550, "tv_sort"), ("Balik ke atas", 610, 900, "tv_top")):
+            btn = N(TV, lab, (x1, 2170, x2, 2235), rid=rid, clickable=True)
+            self._top_hot.append((btn.b, None, lab))
+            root.children.append(btn)
+        if s.get("popup"):
+            self._hot, self._top_hot = [], []
+            pop = N(VG, b=(0, 1200, W, H))
+            pop.children.append(N(TV, "Rating", (150, 1260, 1000, 1320), rid="tv_title"))
+            for i, n in enumerate([5, 4, 3, 2, 1]):
+                ty = 1360 + i * 142
+                row = N(VG, b=(40, ty, 1040, ty + 140), desc=f"{n} Rating", children=[
+                    N("android.widget.RatingBar", f"{n}.0", (40, ty + 45, 280, ty + 95), rid="rb_rating"),
+                    N(TV, str(n), (300, ty + 45, 325, ty + 95), rid="tv_rating"),
+                    N("android.widget.RadioButton", b=(990, ty + 30, 1040, ty + 110), rid="rb_selected",
+                      selected=n in s["picked"])])
+                pop.children.append(self._hot_add(row, (lambda n=n: self._pick_star(n)), f"{n} Rating"))
+            pop.children.append(self._button("Reset", (40, 2115, 528, 2253), lambda: self._apply_stars(None)))
+            pop.children.append(self._button("Lihat hasil", (552, 2115, 1040, 2253), self._apply_blibli_stars))
+            root.children.append(pop)
+
+    def _render_reviews_web(self, root: N, s: dict) -> None:
+        """Halaman ulasan versi web Tokopedia (<produk>/review, WebView di dalam aplikasi): bilah tab & filter
+        menempel di atas, bilah Beli + "back to top" melayang (menutupi isi di bawahnya). "Rating" membuka lembar
+        pilihan ganda "Rating dengan ulasan" (baris 5..1 + kotak centang, "Terapkan Filter"); tombolnya lalu
+        bertuliskan "3 Rating". Teks lebih dari 120 huruf dipotong + "Selengkapnya" (dibuka di tempat)."""
+        it: FakeItem = self.items[s["url"]]
+        top, bottom = 226, 2295
+        stars = s.get("stars")
+        revs = [r for r in it.reviews if not stars or r.stars in stars]
+        root.children.append(N(TV, f"Review {it.title} | Tokopedia", (150, 130, 900, 200), rid="g5h"))
+        wv = N("android.webkit.WebView", b=(0, top, W, bottom), scrollable=True, clip=True)
+        root.children.append(wv)
+        off = s.get("offset", 0)
+        acts: list[tuple[N, Callable, str]] = []
+        content = N("android.view.View", b=(0, top, W, bottom))
+        y0 = 450 - off
+        content.children += [N(TV, "rating ", (36, y0, 140, y0 + 50)), N(TV, "4.9", (36, y0 + 110, 100, y0 + 160)),
+                             N("android.widget.Button", "97% pembeli merasa puas", (337, y0, 886, y0 + 50)),
+                             N(TV, "6.333 rating 2.196 ulasan", (337, y0 + 55, 886, y0 + 105))]
+        t = 760 - off
+        for i, r in enumerate(revs):
+            kids: list[N] = []
+            if "*" in r.name:
+                kids.append(N(TV, r.name, (147, t + 40, 936, t + 90)))
+            else:
+                kids.append(N("android.widget.Button", f"foto profil {r.name} 4 terbantu", (42, t + 20, 970, t + 120)))
+            kids.append(N("android.widget.Button", "menu lainnya", (970, t + 20, 1060, t + 120)))
+            kids.append(N("android.view.View", b=(42, t + 135, 600, t + 185), children=[
+                N("android.widget.Image", b=(42, t + 135, 250, t + 185), desc=f"rating {r.stars}"),
+                N(TV, r.date, (252, t + 135, 600, t + 185))]))
+            yy = t + 195
+            if r.variant:
+                kids.append(N(TV, f"Varian: {r.variant}", (42, yy, 1040, yy + 50)))
+                yy += 60
+            long = len(r.text) > 120
+            if long and i not in s["expanded"]:
+                kids.append(N(TV, r.text[:100] + "... ", (42, yy, 1000, yy + 150)))
+                more = N("android.widget.Button", "Selengkapnya", (745, yy + 100, 1010, yy + 150))
+                kids.append(more)
+                acts.append((more, (lambda i=i: s["expanded"].add(i)), "Selengkapnya"))
+                yy += 170
+            else:
+                body = max(1, -(-len(r.text) // 40)) * 50
+                kids.append(N(TV, r.text, (42, yy, 1040, yy + body)))
+                yy += body + 10
+                if long:
+                    kids.append(N("android.widget.Button", "Tutup Ulasan", (42, yy, 280, yy + 50)))
+                    yy += 60
+            if r.issues:
+                kids.append(N(TV, f"Kendala: {r.issues}", (42, yy, 1040, yy + 50)))
+                yy += 60
+            kids.append(N("android.widget.ToggleButton", "1 orang terbantu", (42, yy, 346, yy + 50)))
+            if r.reply:
+                kids.append(N("android.widget.ToggleButton", "Lihat Balasan", (778, yy, 1040, yy + 50)))
+            yy += 80
+            content.children.append(N("android.view.View", b=(0, t, W, yy), children=kids))
+            t = yy + 30
+        end = t + off
+        clamped = min(off, max(0, end + 200 - bottom))
+        if clamped != off:              # halaman berhenti di ujung isi
+            s["offset"] = clamped
+            root.children = []
+            self._hot, self._top_hot = [], []
+            return self._render_reviews_web(root, s)
+        for n, act, lab in acts:        # hanya bagian yang terlihat di dalam WebView yang bisa disentuh
+            if n.b[3] > top and n.b[1] < bottom:
+                self._hot.append(((n.b[0], max(n.b[1], top), n.b[2], min(n.b[3], bottom)), act, lab))
+        # bilah tab + filter menempel di atas daftar, di dalam wadah yang sama dengan ulasannya (seperti DOM asli)
+        lab = f"{len(stars)} Rating" if stars else "Rating"
+        content.children += [N("android.view.View", "Produk", (0, 230, 540, 330), rid="unf-tabitem-produk"),
+                             N("android.view.View", "Toko", (540, 230, W, 330), rid="unf-tabitem-toko")]
+        for text, x1, x2, act in (("Foto & Video", 40, 330, None), (lab, 340, 580, self._open_star_popup),
+                                  ("Varian BARU", 590, 910, None), ("Urutkan", 920, W, None)):
+            btn = N("android.widget.ToggleButton", text, (x1, 340, x2, 420), clickable=True)
+            content.children.append(btn)
+            self._top_hot.append((btn.b, act, text))
+        wv.children.append(content)
+        # melayang di atas isi: "back to top" (menggulir ke atas!) dan bilah Beli
+        back_top = N("android.widget.Button", "back to top", (890, 1970, 1040, 2120), clickable=True)
+        wv.children.append(back_top)
+        self._top_hot.append((back_top.b, lambda: s.update(offset=0), "back to top"))
+        for text, x1, x2 in (("Chat", 20, 128), ("Beli Langsung", 157, 600), ("+ Keranjang", 616, 1060)):
+            btn = N("android.widget.Button", text, (x1, 2160, x2, 2271), clickable=True)
+            wv.children.append(btn)
+            self._top_hot.append((btn.b, (lambda text=text: self.forbidden_taps.append(text)), text))
+        if s.get("popup"):
+            self._hot, self._top_hot = [], []
+            pop = N("android.view.View", b=(0, 1173, W, bottom))
+            pop.children.append(N("android.widget.Image", b=(42, 1215, 102, 1278), desc="Tutup tampilan ini"))
+            pop.children.append(N(TV, "Rating dengan ulasan", (117, 1215, 1040, 1281)))
+            if s["picked"]:
+                pop.children.append(N(TV, "Reset", (920, 1215, 1040, 1281)))
+            for i, n in enumerate([5, 4, 3, 2, 1]):
+                ty = 1362 + i * 148
+                row = N("android.view.View", b=(42, ty, W, ty + 150), children=[
+                    N(TV, str(n), (105, ty + 48, 130, ty + 98)),
+                    N("android.widget.CheckBox", b=(931, ty + 42, 997, ty + 108), clickable=True,
+                      selected=n in s["picked"])])
+                pop.children.append(row)
+                self._hot.append((row.b, (lambda n=n: s["picked"].symmetric_difference_update({n})), str(n)))
+            pop.children.append(self._button("Terapkan Filter", (42, 2148, 1040, 2254),
+                                             lambda: self._apply_stars(set(s["picked"]) or None)))
+            wv.children.append(pop)
+
     @staticmethod
     def _walk(n: N):
         yield n
@@ -506,7 +701,7 @@ class FakeShop:
 
     def _open_reviews(self) -> None:
         self._push({"kind": "reviews", "url": self.cur["url"], "star": None, "stars": None, "offset": 0,
-                    "popup": False, "picked": set()})
+                    "popup": False, "picked": set(), "expanded": set()})
 
     def _open_star_popup(self) -> None:
         self.cur["popup"] = True
@@ -517,6 +712,14 @@ class FakeShop:
 
     def _apply_stars(self, stars) -> None:
         self.cur.update(stars=stars, popup=False, offset=0)
+
+    def _apply_blibli_stars(self) -> None:
+        """Blibli asli: bintang yang tidak punya ulasan -> lembar tertutup, daftar lama (filter sebelumnya) tetap."""
+        picked = set(self.cur["picked"])
+        if picked and not any(r.stars in picked for r in self.items[self.cur["url"]].reviews):
+            self.cur["popup"] = False
+            return
+        self._apply_stars(picked or None)
 
     def _star(self, n) -> None:
         self.cur["star"] = n
@@ -555,7 +758,12 @@ class FakeShop:
         assert package == self.pkg
         self.opened.append(url)
         u = urlparse(url)
-        if url in self.items:
+        base = url.split("?")[0]
+        if self.mp == "tokopedia" and base.endswith("/review") and base[:-len("/review")] in self.items:
+            # Tokopedia: <produk>/review membuka halaman ulasan versi web di dalam aplikasi
+            self.stack = [{"kind": "reviews_web", "url": base[:-len("/review")], "stars": None, "offset": 0,
+                           "popup": False, "picked": set(), "expanded": set()}]
+        elif url in self.items:
             self.stack = [{"kind": "product", "url": url, "offset": 0}]
             if self._preselect:
                 self.stack[0]["selected"] = self._preselect
@@ -597,6 +805,12 @@ class FakeShop:
     def tap(self, x: int, y: int) -> None:
         self.render()
         hit = None
+        for b, act, lab in self._top_hot:   # elemen melayang/menempel menutupi isi di bawahnya
+            if b[0] <= x <= b[2] and b[1] <= y <= b[3]:
+                self.taps.append((x, y, lab))
+                if act:
+                    act()
+                return
         for b, act, lab in self._hot:
             if b[0] <= x <= b[2] and b[1] <= y <= b[3]:
                 area = (b[2] - b[0]) * (b[3] - b[1])

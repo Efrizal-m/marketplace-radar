@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 from typing import Any, Iterable, Optional
 
 JOB_SCHEMA = """
@@ -156,8 +157,14 @@ def _iso(t: dt.datetime) -> str:
     return iso(t)
 
 
+_RELATIVE_DATE = re.compile(r"(lalu|ago)\s*$|^\s*(hari ini|kemarin)\s*$", re.I)
+
+
 def review_hash(text: str, variant: Optional[str], date: Optional[str], rating: Optional[int]) -> str:
-    raw = "|".join([" ".join((text or "").lower().split()), variant or "", date or "", str(rating or "")])
+    # Tanggal relatif ("2 minggu lalu", Tokopedia) berubah tiap pemindaian ulang: tidak ikut kunci, supaya ulasan
+    # yang sama tidak tersimpan lagi minggu depan sebagai "3 minggu lalu".
+    when = "" if date and _RELATIVE_DATE.search(date) else (date or "")
+    raw = "|".join([" ".join((text or "").lower().split()), variant or "", when, str(rating or "")])
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
 
 

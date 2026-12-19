@@ -30,7 +30,8 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
     "kualitas_bahan": ("Kualitas / bahan jelek", [
         r"kualitas\w* (jelek|buruk|kurang|rendah|ga bagus|gak bagus)", r"bahan\w* (tipis|jelek|kasar|panas|murahan|kurang)",
         r"\bmurahan\b", r"\btipis( banget| bgt)?\b", r"\bringkih", r"\brapuh", r"\bmelar", r"\bluntur", r"\bberbulu",
-        r"\bmengelupas", r"\bkasar\b", r"\bgatal", r"\bpanas dipakai", r"tidak awet|ga(k)? awet|kurang awet"]),
+        r"\bmengelupas", r"\bkasar\b", r"\bgatal", r"\bpanas dipakai", r"tidak awet|ga(k)? awet|kurang awet",
+        r"kualitas\w*( barang| produk)? bermasalah"]),     # tag "Kendala" Tokopedia
     "ukuran": ("Ukuran tidak pas", [
         r"\bke ?kecilan", r"\bke ?besaran", r"\bke ?panjangan", r"\bke ?pendekan", r"\bke ?sempitan",
         r"\bke ?longgaran",
@@ -40,7 +41,7 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
         r"\b(ga|gak|nggak|tidak|tdk) bisa (di ?)?(panjang|pendek)(in|kan)"]),
     "warna_beda": ("Warna / motif beda dari foto", [
         r"warna\w* (beda|berbeda|tidak sesuai|gak sesuai|ga sesuai|lain)", r"beda warna", r"salah warna",
-        r"motif\w* (beda|berbeda|lain)", r"(beda|berbeda|tidak sesuai|gak sesuai) (dengan|sama|dari) (foto|gambar)",
+        r"motif\w* (beda|berbeda|lain)", r"(warna|motif|corak)\w* (beda|berbeda|tidak sesuai|gak sesuai) (dengan|sama|dari) (foto|gambar)",
         r"\bwarna(nya)? pudar"]),
     "tidak_sesuai": ("Tidak sesuai deskripsi / salah kirim", [
         r"tidak sesuai (deskripsi|pesanan|gambar|foto|iklan)", r"(gak|ga|nggak|tdk) sesuai", r"\bsalah kirim",
@@ -48,7 +49,12 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
         r"\bbeda (dari|dr|dengan|dgn|sama) (pilihan|pesanan|yang dipesan|yg dipesan|foto|gambar)",
         r"\bproduk\w* (diganti|ditukar)",
         r"\bdikirim(in)? (yang )?(salah|beda)", r"\bbeda (barang|produk|model)", r"\bzonk\b", r"\bnipu",
-        r"\bpenipu", r"\bmenipu", r"\bscam", r"\bbohong", r"\bphp\b"]),
+        r"\bpenipu", r"\bmenipu", r"\bscam", r"\bbohong", r"\bphp\b",
+        # dari ulasan asli Tokopedia (Des 2026)
+        r"\bmenyesatkan", r"(tidak|gak|ga|tdk) sesuai (dengan|dgn|sama|dari) (foto|gambar)",
+        r"tidak sesuai (barang|produk|aslinya|kenyataan|(yang|yg) (datang|dikirim|diterima))",
+        r"(beda|berbeda)\w* (bahan|model|warna|ukuran)?\w* ?(sama|dengan|dgn|dari|dr) (yang|yg) di ?(pajang|foto|gambar|iklan)",
+        r"\bbahan\w* (beda|berbeda|lain) (sama|dengan|dgn|dari|dr)"]),
     "tidak_lengkap": ("Kurang / tidak lengkap", [
         r"tidak lengkap", r"\bkurang (1|satu|dua|\d+|item|barang|pcs|isi)", r"\bga(k)? (ada|dapet|dapat) (bonus|aksesoris|charger|kabel|manual)",
         r"\bisi(nya)? (kurang|sedikit)", r"\bhilang\b", r"\btidak ada (bonus|kabel|charger|baut|sekrup)"]),
@@ -78,7 +84,8 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
         r"\brefund\w* (susah|lama|ditolak)", r"\btidak bertanggung jawab", r"\bpelayanan\w* (buruk|jelek|kurang|mengecewakan)"]),
     "harga": ("Harga tidak sepadan", [
         r"\bkemahalan", r"\bmahal\b", r"\btidak sepadan", r"\bga(k)? worth", r"\bnot worth", r"\brugi\b",
-        r"\bharga\w* (tidak|gak|ga) sesuai"]),
+        r"\bharga\w* (tidak|gak|ga) sesuai",
+        r"\bbiaya\w* (yg |yang )?(tambahan|tersembunyi|tidak (sesuai|dicantumkan|disebutkan)|ga(k)? sesuai)"]),
 }
 OTHER = "lainnya"
 CATEGORY_KEYS = list(CATEGORIES) + [OTHER]

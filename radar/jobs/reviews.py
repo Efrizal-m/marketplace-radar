@@ -19,12 +19,12 @@ from zoneinfo import ZoneInfo
 
 from ..classify import CATEGORY_KEYS, OTHER, RuleClassifier, category_label, make_classifier
 from ..jobstore import insert_review, mark_target, rows_as_dicts, target_last_done
-from ..marketplaces import NavStep
-from ..pages import (_rx, is_review_end, merge_review_parts, next_review_scroll, parse_product_page,
-                     parse_reviews)
-from ..session import BaseSession, RunResult, StoreResult, Target
+from ..marketplaces import NavigationError, NavStep
+from ..pages import (_any, _rx, _scroll_area, expand_zone, is_review_end, merge_review_parts, next_review_scroll,
+                     parse_product_page, parse_reviews, review_blocks, review_ratings)
+from ..session import BaseSession, RunResult, StoreResult, Target, is_forbidden_label
 from ..storage import iso, parse_iso
-from ..uixml import all_labels
+from ..uixml import Bounds, UiNode, all_labels
 
 
 # Shopee menulis tanggal ulasan tahun berjalan tanpa tahun ("06 Mei"); tahun lalu dengan tahun ("06 Mei 2025").
@@ -74,10 +74,13 @@ class ReviewSession(BaseSession):
         node = self.find_step(root, step)
         return None if node is None else tuple(n.label for n in node.walk() if n.label)
 
-    def _select_star(self, target: Target, spec: dict, n: int, first: bool) -> bool:
-        """Filter bintang berupa popup (Shopee): buka, pilih bintang `n`, konfirmasi. Satu bintang per kali.
+    def _select_stars(self, target: Target, spec: dict, ns: list[int], first: bool) -> bool:
+        """Filter bintang berupa popup/lembar: buka, pilih bintang `ns`, konfirmasi. Pilihan tunggal (Shopee,
+        Blibli): satu bintang per kali; pilihan ganda (`multi`, Tokopedia): semua bintang sekaligus.
         Tombol filternya di atas daftar: setelah daftar digulir, gulir balik ke atas sampai tampil lagi.
-        True bila filter terpasang: tulisan tombol filternya berubah ("Bintang · Semua" -> "1 Bintang (59)")."""
+        True bila filter terpasang: tulisan tombol filternya berubah ("Bintang · Semua" -> "1 Bintang (59)",
+        "Rating" -> "3 Rating"), atau, dengan `verify = "rating"` (tulisan tombolnya tetap, Blibli), semua
+        ulasan yang tampil berbintang `ns`."""
         ui = self.plugin.full_ui
         opener = self._step(spec["open"])
         # Bacaan untuk mencari tombol filter (gulir balik ke atas) dan popup tidak dihitung ke kuota halaman:
@@ -90,34 +93,45 @@ class ReviewSession(BaseSession):
             tries += 1
             self.scroll_up()
             screen = self._read_screen()
-        obs = self.observe(target, f"star{n}_open", screenshot=False, screen=screen)
+        obs = self.observe(target, f"star{''.join(str(n) for n in ns)}_open", screenshot=False, screen=screen)
         before = self._labels_of(obs.root, opener)
         if before is None or not self.tap_step(obs.root, opener):
             return False
-        pick = self._step(spec["pick"], n)
-        screen = self.wait_ready(lambda r, cards: self.find_step(r, pick) is not None, timeout_s=10) \
+        picks = [self._step(spec["pick"], n) for n in ns]
+        screen = self.wait_ready(lambda r, cards: self.find_step(r, picks[0]) is not None, timeout_s=10) \
             or self._read_screen()
-        if screen.root is None or not self.tap_step(screen.root, pick):
-            self.back()                     # tutup popup
-            return False
+        for i, pick in enumerate(picks):
+            if i:
+                screen = self._read_screen()    # pilihan sebelumnya bisa mengubah lembarnya (muncul "Reset")
+            if screen.root is None or not self.tap_step(screen.root, pick):
+                self.back()                     # tutup popup
+                return False
         # Baca ulang sebelum mengetuk konfirmasi: bila popup sudah menutup sendiri, posisi tombol OK yang lama
         # bisa jatuh di bilah Beli di bawah daftar.
         now = self._read_screen()
-        if now.root is not None and self.find_step(now.root, pick) is not None:
+        if now.root is not None and self.find_step(now.root, picks[-1]) is not None:
             if not self.tap_step(now.root, self._step(spec["confirm"])):
                 self.back()
                 return False
-        # daftar dimuat ulang: tunggu tombol filternya berubah dan ulasan pertamanya (atau tanda kosong) tampil
-        screen = self.wait_ready(lambda r, cards: self._labels_of(r, opener) not in (None, before)
-                                 and (self._list_shown(r) or is_review_end(r, ui)), timeout_s=15) \
-            or self._read_screen()
+
+        def applied(r: UiNode) -> bool:
+            if spec.get("verify") == "rating":
+                if self.find_step(r, picks[-1]) is not None:
+                    return False                # lembarnya masih terbuka
+                stars = review_ratings(r, ui)
+                return all(s in ns for s in stars) if stars else is_review_end(r, ui)
+            return self._labels_of(r, opener) not in (None, before)
+
+        # daftar dimuat ulang: tunggu filternya terlihat terpasang dan ulasan pertamanya (atau tanda kosong) tampil
+        screen = self.wait_ready(lambda r, cards: applied(r) and (self._list_shown(r) or is_review_end(r, ui)),
+                                 timeout_s=15) or self._read_screen()
         if screen.root is None:
             return False
-        if self._labels_of(screen.root, opener) not in (None, before):
+        if applied(screen.root):
             self._ready = screen
             return True
-        if self.find_step(screen.root, pick) is not None:
-            self.back()                     # popup masih terbuka (OK tidak terketuk): tutup dulu
+        if self.find_step(screen.root, picks[-1]) is not None:
+            self.back()                         # popup masih terbuka (OK tidak terketuk): tutup dulu
         return False
 
     def _list_shown(self, root) -> bool:
@@ -140,35 +154,112 @@ class ReviewSession(BaseSession):
         sebagian masih terlihat di atas daftar setelah digulir)."""
         return text in seen_texts or (len(text) >= 20 and any(text in t for t in seen_texts))
 
+    def _expand_targets(self, root: UiNode) -> list[Bounds]:
+        """Titik ketuk "Selengkapnya" di dalam ulasan yang aman: tombol review_expand (Tokopedia web), atau ujung
+        kanan baris terakhir teks yang berakhiran review_expand_inline (Blibli). Seluruhnya di dalam daftar dan
+        tidak tertumpuk bilah melayang/menempel (review_overlays: bilah filter, "back to top", "Paling membantu")
+        atau tombol transaksi (bilah Beli) yang letaknya di luar ulasan."""
+        ui = self.plugin.full_ui
+        rx = _rx(ui["review_expand"]) if ui.get("review_expand") else None
+        inline_rx = _rx(ui["review_expand_inline"]) if ui.get("review_expand_inline") else None
+        blocks = review_blocks(root, ui)
+        inside = {id(n) for b, _, _ in blocks for n in b.walk()}
+        covers = [n.bounds for n in root.walk() if id(n) not in inside and n.label
+                  and (is_forbidden_label(n.label) or _any(ui.get("review_overlays"), n.label))]
+        out = []
+        for block, _, _ in blocks:
+            area = _scroll_area(block)
+            for n in block.texts():
+                if rx is not None and rx.search(n.label):
+                    b = n.bounds
+                elif inline_rx is not None and inline_rx.search(n.label):
+                    b = expand_zone(n.bounds)
+                else:
+                    continue
+                if area is not None and (b.top < area.top + 4 or b.bottom > area.bottom - 4):
+                    continue
+                if not any(b.left < c.right and c.left < b.right and b.top < c.bottom and c.top < b.bottom
+                           for c in covers):
+                    out.append(b)
+        return out
+
+    def _drag_area(self, root: Optional[UiNode], area: Optional[Bounds]) -> Optional[Bounds]:
+        """Bagian daftar yang aman disentuh saat menyeret: di atas tombol melayang di bawah (bilah Beli, "back to
+        top", "Paling membantu") dan di bawah bilah yang menempel di atas (filter). Daftar yang tidak tertutup
+        apa pun (Shopee: bilah Beli di luar daftar) tidak berubah."""
+        if area is None or root is None:
+            return area
+        ui = self.plugin.full_ui
+        inside = {id(n) for b, _, _ in review_blocks(root, ui) for n in b.walk()}
+        top, bottom = area.top, area.bottom
+        mid = (area.top + area.bottom) // 2
+        for n in root.walk():
+            if id(n) in inside or not n.label or not (is_forbidden_label(n.label)
+                                                      or _any(ui.get("review_overlays"), n.label)):
+                continue
+            b = n.bounds
+            if b.bottom <= area.top or b.top >= area.bottom:
+                continue
+            if b.top >= mid:
+                bottom = min(bottom, b.top)
+            elif b.bottom <= mid:
+                top = max(top, b.bottom)
+        return Bounds(area.left, top, area.right, bottom) if bottom - top >= 300 else area
+
+    def _expand_reviews(self, screen):
+        """Ketuk tombol "Selengkapnya" yang aman di layar (dari bawah ke atas, supaya tombol yang belum diketuk
+        tidak bergeser), lalu kembalikan None agar layar dibaca ulang. Teksnya terbuka di tempat (halaman yang
+        sama, tanpa permintaan baru), jadi tidak dihitung ke kuota halaman."""
+        if screen is None or screen.root is None:
+            screen = self._read_screen()
+        if screen.root is None:
+            return screen
+        targets = self._expand_targets(screen.root)
+        for b in sorted(targets, key=lambda b: -b.top):
+            x, y = self.pacer.jitter_point(b)
+            self.device.tap(x, y)
+            self.pacer.wait()
+        return None if targets else screen
+
     def _read_list(self, target: Target, title: str, label: str, pages: int, seen_texts: set[str],
                    keep: Callable[[Any], bool], default_rating: Optional[int] = None) -> int:
         """Baca daftar ulasan layar demi layar, simpan yang lolos `keep`. Kembalikan jumlah ulasan baru.
 
-        Gulir per kartu (next_review_scroll + drag_scroll): kartu yang belum utuh dibawa ke atas daftar
-        sehingga bintang, varian, dan teksnya terbaca lengkap. Berhenti bila ada tanda akhir daftar, layar tidak
-        berubah lagi setelah digulir, atau dua layar berturut-turut tanpa ulasan baru (layar pertama Shopee
-        bisa tanpa ulasan utuh: galeri video & tombol kata kunci di atas daftar)."""
+        Gulir per ulasan (next_review_scroll + drag_scroll): ulasan yang belum utuh dibawa ke atas daftar
+        sehingga bintang, varian, dan teksnya terbaca lengkap. Teks yang dipotong ("Selengkapnya", Tokopedia web)
+        dibuka dulu; bila tombolnya masih tertutup bilah melayang, ulasannya dibaca di layar berikutnya setelah
+        digulir ke tengah. Berhenti bila ada tanda akhir daftar, layar tidak berubah lagi setelah digulir, atau
+        dua layar berturut-turut tanpa ulasan baru (layar pertama Shopee bisa tanpa ulasan utuh: galeri video &
+        tombol kata kunci di atas daftar)."""
         ui = self.plugin.full_ui
-        cards = bool(ui.get("review_card_id"))
+        expand = bool(ui.get("review_expand") or ui.get("review_expand_inline"))
         saved = stale = 0
         last: Optional[tuple[str, ...]] = None
         pending = None                      # kartu lebih tinggi dari daftar: bagian atasnya, menunggu sambungan
-        if cards and self._ready is not None and self._ready.root is not None \
+        if self._ready is not None and self._ready.root is not None \
                 and not parse_reviews(self._ready.root, ui, default_rating=default_rating):
             # Layar pertama setelah filter belum memuat kartu utuh (galeri video & kata kunci di atas daftar):
             # bawa kartu pertama ke atas daftar dulu, baru layar yang dihitung & disimpan.
             dist, area = next_review_scroll(self._ready.root, [], ui)
             if dist is not None:
-                self.drag_scroll(dist, area)
+                self.drag_scroll(dist, self._drag_area(self._ready.root, area))
                 self._ready = None
         for page in range(pages):
             screen, self._ready = (self._ready, None) if page == 0 else (None, None)
+            if expand:
+                screen = self._expand_reviews(screen)
             obs = self.observe(target, f"{label}_p{page}", screen=screen)
-            items = parse_reviews(obs.root, ui, default_rating=default_rating, partial=cards)
-            if cards:
-                items, pending = self._stitch(items, pending)
+            items = parse_reviews(obs.root, ui, default_rating=default_rating, partial=True)
+            items, pending = self._stitch(items, pending)
+            # Teks terpotong yang tombolnya belum bisa diketuk (di bagian bawah daftar, tertutup bilah Beli atau
+            # "back to top"): ulasan itu dan sesudahnya dibaca lagi setelah digulir. Yang sudah di bagian atas
+            # tapi tetap terpotong disimpan apa adanya (tidak menunggu tanpa akhir).
+            hold = next((r for r in items if r.more is not None and r.area is not None
+                         and r.bounds.top - r.area.top > r.area.height * 0.4), None)
             fresh = 0
             for r in items:
+                if hold is not None and r.bounds.top >= hold.bounds.top:
+                    continue
                 if self._seen(r.text, seen_texts):
                     continue
                 seen_texts.add(r.text)
@@ -179,14 +270,18 @@ class ReviewSession(BaseSession):
                     saved += 1
             self.db.commit()
             shown = tuple(n.label for n in obs.root.texts())
-            stale = 0 if fresh or pending is not None else stale + 1
-            if is_review_end(obs.root, ui) or shown == last or stale >= 2 or page == pages - 1:
+            stale = 0 if fresh or pending is not None or hold is not None else stale + 1
+            if is_review_end(obs.root, ui) and hold is None or shown == last or stale >= 2 or page == pages - 1:
                 break
             last = shown
-            dist, area = next_review_scroll(obs.root, items, ui)
+            if hold is not None:
+                area: Optional[Bounds] = hold.area
+                dist: Optional[int] = hold.bounds.top - hold.area.top - int(hold.area.height * 0.3)
+            else:
+                dist, area = next_review_scroll(obs.root, items, ui)
             if dist is None:
                 dist = int((area.height if area else self.device.screen_size()[1] * 0.75) * 0.75)
-            self.drag_scroll(dist, area)
+            self.drag_scroll(dist, self._drag_area(obs.root, area))
         return saved
 
     @staticmethod
@@ -210,29 +305,80 @@ class ReviewSession(BaseSession):
             out.append(pending)
         return out, nxt
 
+    def _goto_reviews(self, target: Target, steps: list[NavStep]) -> bool:
+        """Dari halaman produk ke daftar ulasan (seperti run_nav). False = produk belum punya ulasan produk: tanda
+        review_none (Blibli "Ulasan lain buat seller ini") tampil sebelum tombol ulasannya ketemu."""
+        none = self.plugin.ui_get("review_none") or []
+        for i, step in enumerate(steps):
+            obs = self.observe(target, f"toreviews{i}")
+            tries = 0
+            while not self.tap_step(obs.root, step):
+                if none and any(_any(none, n.label) for n in obs.root.texts()):
+                    return False
+                if tries >= step.scrolls:
+                    if step.optional:
+                        break
+                    raise NavigationError(f"Tidak menemukan '{step.pattern}' ({step.note}). "
+                                          f"Lihat XML mentah lalu sesuaikan langkah navigasi di config.")
+                tries += 1
+                self.scroll_search()
+                obs = self.observe(target, f"toreviews{i}s{tries}")
+        return True
+
+    def _page_title(self, root: UiNode) -> Optional[str]:
+        pat = self.plugin.ui_get("review_title")
+        if not pat:
+            return None
+        rx = _rx(pat)
+        for n in root.texts():
+            m = rx.search(n.label)
+            if m:
+                return m.group(1).strip()
+        return None
+
     def process(self, target: Target) -> StoreResult:
         self.plugin.validate_url(target.url)
-        self.open(target.url)
         ui = self.plugin.full_ui
-        review_steps = self.plugin.ui_steps("review_open")
-        # halaman produk termuat (HP murah: beberapa detik): cukup banyak teks, atau tombol ulasan sudah tampil
-        screen = self.wait_ready(lambda r, cards: len(all_labels(r)) >= 10
-                                 or any(self.find_step(r, s) is not None for s in review_steps))
-        obs = self.observe(target, "product", screen=screen)
-        info = parse_product_page(obs.root, ui)
-        # judul bersih dari sisa lencana (Shopee: "0Tas Selempang ..." -> "Tas Selempang ...")
-        title = self.extractor.clean_title(info.title or "") or target.name
-        self.run_nav(target, review_steps, "toreviews")
+        star_spec = self.plugin.ui_get("star_select")
+        review_url = self.plugin.ui_get("review_url")
+        if review_url:
+            # Daftar ulasan dibuka langsung (Tokopedia: halaman web <produk>/review di dalam aplikasi)
+            self.open(review_url.format(url=target.url.split("?")[0].rstrip("/")))
+            opener = self._step(star_spec["open"]) if star_spec else None
+            screen = self.wait_ready(lambda r, cards: self._list_shown(r) or is_review_end(r, ui)
+                                     or (opener is not None and self.find_step(r, opener) is not None))
+            obs = self.observe(target, "reviews", screen=screen)
+            title = self.extractor.clean_title(self._page_title(obs.root) or "") or target.name
+        else:
+            self.open(target.url)
+            review_steps = self.plugin.ui_steps("review_open")
+            # halaman produk termuat (HP murah: beberapa detik): cukup banyak teks, atau tombol ulasan sudah tampil
+            screen = self.wait_ready(lambda r, cards: len(all_labels(r)) >= 10
+                                     or any(self.find_step(r, s) is not None for s in review_steps))
+            obs = self.observe(target, "product", screen=screen)
+            info = parse_product_page(obs.root, ui)
+            # judul bersih dari sisa lencana (Shopee: "0Tas Selempang ..." -> "Tas Selempang ...")
+            title = self.extractor.clean_title(info.title or "") or target.name
+            if not self._goto_reviews(target, review_steps):
+                mark_target(self.db, self.job, self.plugin.name, target.key, self.clock(), "ok",
+                            {"title": title, "new_reviews": 0, "star_filter": None, "no_reviews": True})
+                return StoreResult(target, cards=0, pages=self.pages, detail="belum ada ulasan produk")
         self._ready = None
         seen_texts: set[str] = set()
         top = max(self.stars)
         saved = 0
-        star_spec = self.plugin.ui_get("star_select")
-        if star_spec:
-            # Popup bintang (Shopee): satu bintang per kali; rating tiap ulasan dibaca dari ikonnya.
+        if star_spec and star_spec.get("multi"):
+            # Pilihan ganda (Tokopedia): semua bintang sekaligus, satu daftar; bintang tiap ulasan dari kartunya.
+            filters_ok = self._select_stars(target, star_spec, self.stars, first=True)
+            if filters_ok:
+                saved += self._read_list(target, title, "stars", self.pages_per_star * len(self.stars), seen_texts,
+                                         keep=lambda r: r.rating is not None and r.rating <= top)
+        elif star_spec:
+            # Popup bintang pilihan tunggal (Shopee, Blibli): satu bintang per kali; rating tiap ulasan dibaca dari
+            # kartunya (ikon/RatingBar).
             ok = 0
             for i, n in enumerate(self.stars):
-                if not self._select_star(target, star_spec, n, first=i == 0):
+                if not self._select_stars(target, star_spec, [n], first=i == 0):
                     self.db.log_event(self.run_id, "warn", "star_filter_missing",
                                       f"{target.key}: filter {n} bintang tidak terpasang", self.clock())
                     continue
