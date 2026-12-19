@@ -32,12 +32,16 @@ def plugin() -> MarketplacePlugin:
                              r"^(kupon|voucher|cashback) ", r"jam operasional",
                              # lencana di kartu (dibaca OCR): "Bisa COD | Lebih hemat s.d. 8%", "Brand Deals"
                              r"bisa cod", r"lebih hemat", r"gratis ongkir", r"cashback", r"brand deals",
+                             # lencana merah "Harga diskon" di bawah judul (ikon tag-nya terbaca "22")
+                             r"harga diskon",
                              # content-desc generik aplikasi 45.x (bukan teks yang terlihat)
                              r"^(product cover image|add to cart button|shopping cart)$"),
             ad_patterns=(r"^(ad|ads|iklan|topads)$",),
             require_fully_visible=False,
             # lencana "Power Shop" (ikon + teks) di depan judul hasil pencarian; ikonnya terbaca "©", "Oo", "C9"
-            title_strip_patterns=(r"(?i)^\W{0,3}\s*(?:\w{1,2}\s+)?power\s*shop\s+",),
+            title_strip_patterns=(r"(?i)^\W{0,3}\s*(?:\w{1,2}\s+)?power\s*shop\s+",
+                                  # lencana "Harga diskon" yang terlanjur tergabung ke judul oleh OCR
+                                  r"(?i)\s+\S{0,3}\s*harga diskon$"),
             # kartu hasil OCR (layar 720 px): judul <= 220 px di atas harga. Daftar toko: judul ±163 px di atas harga
             # (lencana & rating di antaranya); grid pencarian: tulisan di dalam foto ±280–310 px di atas harga,
             # nama toko & promo ("+2 lagi, diskon 3%") di bawah harga

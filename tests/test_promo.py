@@ -162,3 +162,23 @@ def test_product_card_promo_labels_are_not_store_vouchers():
     store_only = parse_offers(root, ui, exclude=[Bounds(28, 1100, 692, 1366)])
     assert [o.text for o in store_only if o.kind == "voucher"] == \
         ["Diskon 8% (Maks. Rp3.000.000) · Produk tertentu · Tanpa min. transaksi"]
+
+
+def test_shopee_bundle_deal_label_is_not_a_store_voucher():
+    """Dekorasi halaman toko Shopee: kartu produk tanpa kontainer per kartu, label paket diskon per produk
+    "Pilih 3, diskon 3%" = bundling (beli N barang dapat X%), bukan voucher toko."""
+    from radar.marketplaces import get_plugin
+    from radar.pages import parse_offers
+    from radar.uixml import parse_dump
+    xml = """<?xml version="1.0"?><hierarchy rotation="0"><node class="android.widget.FrameLayout" bounds="[0,0][720,1530]">
+     <node class="android.view.ViewGroup" content-desc="shop_page_shop_tab_decoration" bounds="[15,171][704,601]">
+      <node class="android.widget.TextView" text="Celana Panjang Pria Outdoor Reguler Contoh" bounds="[45,384][284,444]"/>
+      <node class="android.widget.TextView" text="Rp" bounds="[45,448][70,477]"/>
+      <node class="android.widget.TextView" text="165.000" bounds="[70,444][174,479]"/>
+      <node class="android.widget.TextView" text="-36%" bounds="[189,450][228,475]"/>
+      <node class="android.widget.TextView" text="Pilih 3, diskon 3%" bounds="[53,488][187,513]"/>
+      <node class="android.widget.TextView" text="881 terjual" bounds="[126,531][285,556]"/>
+     </node>
+    </node></hierarchy>"""
+    offers = parse_offers(parse_dump(xml), get_plugin("shopee").full_ui)
+    assert [(o.kind, o.value_pct, o.text) for o in offers] == [("bundle", 3.0, "Pilih 3, diskon 3%")]

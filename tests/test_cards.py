@@ -147,3 +147,16 @@ def test_blibli_real_card_layout():
     assert (a.price, a.original_price, a.sold.value, a.rating) == (2989080, 3299000, 10, 5.0)
     assert "Baru" in a.badges and a.bounds.as_str() == "[28,476][692,742]"
     assert (b.price, b.original_price, b.sold.value, b.rating) == (4691080, None, 64, 4.8)
+
+
+def test_tokopedia_discount_badge_not_part_of_title():
+    """Toko Tokopedia (Des 2026): lencana merah "Harga diskon" di bawah judul, ikonnya terbaca "22" oleh OCR.
+    Barisnya tidak boleh digabung ke judul (judul berubah saat promo selesai = produk dikira baru)."""
+    from radar.cards import CardExtractor
+    from radar.marketplaces import get_plugin
+    from radar.ocr import default_breaker
+    rules = get_plugin("tokopedia").card_rules
+    assert default_breaker(rules.ignore_patterns)("22 Harga diskon")
+    ex = CardExtractor(rules)
+    assert ex.clean_title("MerekContoh Jaket Rompi Outer Pria Wanita Vest Original 22 Harga diskon") == \
+        "MerekContoh Jaket Rompi Outer Pria Wanita Vest Original"

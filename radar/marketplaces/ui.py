@@ -65,6 +65,8 @@ COMMON_UI: dict = {
     "flash_sale": r"(flash[ _]?sale|promo kilat|flash deals?|kejar diskon|serba kilat)",
     "countdown": r"(\d{1,2})\s*:\s*(\d{2})\s*:\s*(\d{2})",      # Blibli: "08 : 00 : 32"
     "flash_upcoming": r"(segera|dimulai|mulai)\s*(pukul|jam)?\s*(\d{1,2})[.:](\d{2})",
+    # paket diskon per produk: Shopee "Pilih 3, diskon 3%", "Beli 2 diskon 5%" (dicek sebelum pola voucher)
+    "bundle_deal": r"^(pilih|beli)\s*\d+\s*(pcs|item|barang)?\s*,?\s*(diskon|hemat)\s*(?P<pct>\d{1,2})\s*%",
     "bundle": (r"(paket|bundl|kombo|combo|beli\s*\d+\s*(gratis|free)\s*\d+|buy\s*\d+\s*get\s*\d+|"
                r"isi\s*\d+|\d+\s*pcs|hemat\s+beli|beli banyak|grosir)"),
     "gift": r"(gratis|free|bonus|hadiah)\b(?!\s*ongkir)",

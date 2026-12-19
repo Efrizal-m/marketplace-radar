@@ -495,6 +495,12 @@ def _offer_from_text(lab: str, ui: dict[str, Any]) -> Optional[Offer]:
     low = lab.lower()
     if _CONDITION.match(low):          # baris syarat ("Min. belanja…", "Maks. potongan…") bukan penawaran baru
         return None
+    # Shopee "Pilih 3, diskon 3%" = paket diskon per produk (beli N barang dapat X%), bukan voucher toko
+    b = re.search(ui["bundle_deal"], low, re.I) if ui.get("bundle_deal") else None
+    if b:
+        o = Offer("bundle", lab)
+        o.value_pct = float(b.group("pct"))
+        return o
     m = re.search(ui["voucher"], low, re.I)
     if m:
         val = m.group(2)
